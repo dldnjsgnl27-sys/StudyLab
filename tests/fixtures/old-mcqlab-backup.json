@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "ui": { "section": "TCP2", "tab": "mcq", "roundId": "r1700000000000", "filter": "wrong", "chapter": "all", "qid": "T2-2" },
+  "rounds": [
+    { "id": "r1690000000000", "section": "TCP1", "name": "1회독", "createdAt": 1690000000000 },
+    { "id": "r1700000000000", "section": "TCP2", "name": "1회독", "createdAt": 1700000000000 }
+  ],
+  "attempts": {
+    "r1700000000000::T2-1": { "picked": "C", "correct": true, "timeMs": 42000, "at": 1700000100000 },
+    "r1700000000000::T2-2": { "picked": "A", "correct": false, "timeMs": 61000, "at": 1700000200000 }
+  },
+  "retry": { "r1700000000000::T2-2": { "picked": "B", "correct": false, "at": 1700000300000 } },
+  "known": { "T2-1": true },
+  "fav": { "T2-2": true },
+  "interp": { "T2-1": { "full": "옛 해석", "literal": "", "words": "authoritative | 권위 있는" } },
+  "explain": { "T2-1": "옛 해설" },
+  "wordbook": {
+    "TCP2::1": [ { "id": "w1", "term": "authoritative", "meaning": "", "done": false, "at": 1 } ],
+    "TCP2::2": [ { "id": "w2", "term": "Authoritative", "meaning": "권위 있는", "done": false, "at": 2 }, { "id": "w3", "term": "pervasive", "meaning": "전반적인", "done": true, "at": 3 } ]
+  },
+  "theory": { "TCP2": "옛 이론 (섹션 키)", "TCP2::u3": "단원3 이론" },
+  "packs": {
+    "TCP2": { "label": "TCP 2", "questions": [
+      { "number": "T2-1", "id": "MCQ-1", "status": "OK", "question": "Q1?", "options": { "A": "a", "B": "b", "C": "c", "D": "d" }, "answer": "C" },
+      { "number": "T2-2", "id": "MCQ-2", "status": "OK", "question": "Q2?", "options": { "A": "a", "B": "b", "C": "c", "D": "d" }, "answer": "B" },
+      { "number": "T2-3", "id": "MCQ-3", "status": "REVIEW_REQUIRED", "question": "Q3?", "options": { "A": "a" }, "answer": "" }
+    ] }
+  },
+  "tbs": [ { "number": "TBS-1", "title": "옛 TBS", "parts": [] } ],
+  "hiddenSections": [ "TCP6" ]
+}

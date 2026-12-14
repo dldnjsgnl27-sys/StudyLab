@@ -1,0 +1,26 @@
+```
+T2-1
+전체해석: C 법인이 연방 소득세 신고서를 제출할 때 쓰는 양식은 무엇인가? A 1040 B 1065 C 1120 D 1120-S
+직독직해:
+Which form / 어느 양식을
+does a C corporation use / C 법인이 쓰는가
+to file its annual federal income tax return? / 연간 연방 소득세 신고서를 내려고
+암기단어:
+file | (서류를) 제출하다
+federal income tax return | 연방 소득세 신고서
+annual | 연간의
+개념:
+C corporation | Form 1120으로 연방 소득세 신고, 법인세율 21%
+S corporation | Form 1120-S로 신고하는 통과 과세 법인
+출제의도: 사업체 종류별 신고 양식 구분 — 1120과 1120-S를 헷갈리게 하는 함정
+
+**T2-2**
+**전체해석:** 파트너십이 내는 신고서는?
+**암기단어:**
+- partnership | 파트너십(조합)
+- file | 제출하다
+**개념:**
+1. Partnership | Form 1065, 파트너십 자체는 소득세를 내지 않음
+파트너십 손익은 Schedule K-1로 파트너에게 배분돼요.
+**출제의도:** 통과 과세(pass-through) 이해
+```

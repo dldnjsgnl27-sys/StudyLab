@@ -1,0 +1,11 @@
+node_modules/
+.env*
+!.env.example
+.vercel/
+*.zip
+.DS_Store
+
+# 교재 문제 데이터·개인 백업 (저장소에 안 올림 — 사이트에서 올림)
+data/
+*_backup_*.json
+StudyLab_복원전_*.json
