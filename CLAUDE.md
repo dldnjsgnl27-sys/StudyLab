@@ -16,11 +16,14 @@
 | 파일 | 내용 |
 |---|---|
 | `web/index.html` · `web/style.css` | 화면 틀 · E-chon과 같은 색·글꼴 |
-| `web/app.js` | 맨 위 탭(미국회계사·세무사 2차) · 과목 탭(TCP·REG·AUD·FAR) · 백업 받기 / 복원(합치기·통째로 바꾸기) |
+| `web/app.js` | 맨 위 탭(미국회계사·세무사 2차) · 과목 탭(TCP·REG·AUD·FAR) · 백업 받기 / 복원(합치기·통째로 바꾸기) · 오른쪽 위 ☁ 로그인·동기화 상태(로그인 창, 창으로 돌아오면 서버 확인·떠나면 바로 올림) |
 | `web/mcq-page.js` | 과목 화면 — 왼쪽 섹션 목록(진도) · MCQ(회독·오답만·즐겨찾기 · 해석/개념/출제의도 — 저장된 칸은 버튼에 초록 점 · 개념의 「용어 | 설명」 줄 → 「🃏 개념 카드로」(단원 고르기, 문제번호 연결)) · TBS(과목별) · 이론정리(섹션×단원 1~6: 📝 이론 노트 / 🃏 개념 카드 — 추가·여러 개 붙여넣기·「이론 노트에서 만들기」(후보 미리보기에서 골라 만듦)·단원/섹션 전체·모르는 카드만) · 영어단어장(섹션별/과목 전체 · 직접 추가·붙여넣기 · 뜻 가리기 · 외울/외운 단어 · 나온 문제로 가기 · 카드로 외우기 영→뜻/뜻→영) · 통계 · 문제 데이터 올리기(JSON·Word) · 「📋 해석·개념 가져오기」 = GPT 정리 붙여넣기 한 번 → 해석·개념·출제의도 + 암기단어 → 영어단어장 + 개념 「용어 | 설명」 줄 → 개념 카드(겹치면 건너뜀) — GPT 명령문은 `GPT_업로드_명령.md` |
 | `web/flash.js` | 카드 공부 화면 (영어단어장·개념 카드 공용) — 카드 누르기/Space 뒤집기 · → 알아요 · ← 모름(이번 공부 끝에 다시) · 끝나면 「다시 본 카드만 한 번 더」. 탭·섹션을 바꾸면 끝남 |
 | `web/mcq-core.js` | 규칙(화면 없음) — 문제 읽기·Word(.docx) 읽기·성적·옛 백업 옮기기(`migrate`)·합치기(`mergeStores`)·TBS 채점 · 카드 붙여넣기 형식(`parseCards`) · 이론 노트 → 카드 후보(`cardsFromTheory`: 「용어: 설명」 줄 · 「## 제목」+내용 · Q/A) |
-| `web/store.js` | 저장 — 지금은 이 브라우저 localStorage `studylab_store_v1` 하나. Supabase 연결은 이 파일에서 |
+| `web/store.js` | 저장 — 이 브라우저 localStorage `studylab_store_v1`에 먼저, 저장할 때마다 `hooks.afterSave` → sync.js |
+| `web/sync.js` | 기기 사이 동기화 (Supabase 표 `study_state`, 한 사람당 `main`(기록) · `data`(문제·TBS — 바뀔 때만) 두 줄) — 1.5초 뒤 올림 · `rev`로 겹침 확인: 서버가 그대로면 올림 / 바뀌었고 이 기기에 안 올린 변경이 없으면 받음(지운 것도 따라감) / 둘 다 바뀌면 `mergeStores`로 합침 · 이 기기·계정 첫 로그인은 합치기(전 기록 `studylab_store_v1_before_sync`에 보관) · 시험 `tests/sync.test.mjs`(가짜 서버로 두 기기) |
+| `web/config.js` | Supabase 주소·**publishable 키만** (비면 동기화 안 보임, 이 기기에만 저장) |
+| `supabase/001_study_state.sql` | 동기화 표 + 본인만(RLS) + 이력 보관 `study_state_history`(10분마다 한 벌, main 60·data 10) — StudyLab 전용 새 프로젝트 SQL Editor에서 Run |
 | `web/ui.js` | 알림·확인창·모달 |
 | `web/demo-data.js` | 주소 끝 `?demo=1` → 샘플 문제로 화면만 (저장 안 함) |
 | `GPT_업로드_명령.md` | GPT에 10문제마다 보내는 업로드용 명령 (이 형식을 바꾸면 `parseBulk`·시험 `tests/fixtures/gpt-upload-sample.txt`도 같이) |
@@ -35,7 +38,7 @@
 - 저장은 주소(도메인)마다 따로라서, 주소가 바뀌면 옛 주소에서 「백업 받기」 → 새 주소에서 「복원」.
 
 ## 꼭 지킬 것
-1. **학습기록 덮어쓰기 금지.** `attempts`(그 회독에서 처음 고른 답 = 성적)는 한 번 쓰면 안 바뀜. 「오답만」에서 다시 푼 것은 `retry`(성적에 안 들어감).
+1. **학습기록 덮어쓰기 금지.** 동기화도 같은 원칙 — 서버 rev가 바뀌었는데 이 기기 변경이 있으면 덮지 말고 합치기 (`sync.js`를 고치면 `tests/sync.test.mjs` 통과 확인). `attempts`(그 회독에서 처음 고른 답 = 성적)는 한 번 쓰면 안 바뀜. 「오답만」에서 다시 푼 것은 `retry`(성적에 안 들어감).
 2. 문제 데이터를 다시 올려도 기록은 **문제번호(number)** 로 이어짐 — 번호 규칙을 바꾸지 않기.
 3. 섹션은 **숨기기만** (문제·기록 안 지움). 지우는 기능을 새로 만들면 확인창 필수.
 4. 저장 모양을 바꾸면 `migrate()`가 옛 모양도 받게 하고 시험(`tests/core.test.mjs`) 추가. 옛 「MCQ Lab」 백업(version 1)은 계속 복원돼야 함.
@@ -46,6 +49,7 @@
 9. 커밋 메시지는 한국어로 무엇을 바꿨는지.
 
 ## 다음 할 일
-- [ ] Supabase 연결 (PC·휴대폰 같은 기록) — 새 프로젝트 · 표 `study_state(owner, key, value jsonb, updated_at)` + RLS(본인만) · 이메일 로그인 · `store.js`의 `save()`/`loadStore()`만 바꾸고, 처음 연결 때 이 브라우저 기록을 「합치기」로 올리기
+- [x] 동기화 코드 (2026-12-14) — `sync.js` · `supabase/001_study_state.sql`
+- [ ] 사용자: StudyLab 전용 Supabase 프로젝트 만들기 → SQL 실행 → Authentication에서 로그인 계정 추가 → Project URL·publishable 키를 `config.js`에
 - [ ] 세무사 2차 과목 탭 (과목 구성 받으면)
 - [ ] REG·AUD·FAR 문제 데이터 (같은 화면 그대로 씀)

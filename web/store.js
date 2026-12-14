@@ -1,10 +1,11 @@
-// StudyLab — 저장 (지금은 이 브라우저 localStorage · 나중에 Supabase 연결 때 이 파일만 바꾸면 됨)
+// StudyLab — 저장: 이 브라우저 localStorage에 먼저 · 로그인했으면 hooks.afterSave → sync.js가 서버(Supabase)에도
 //   불러오기에 실패하면 원본을 따로 보관하고 새로 시작 (보관도 못 하면 저장을 멈춤 — 기록을 덮어쓰지 않게)
 import { freshStore, migrate } from "./mcq-core.js";
 import { toast } from "./ui.js";
 
 export const STORE_KEY = "studylab_store_v1";
 export const S = { store: freshStore(), blocked: false, noStorage: false, demo: false, notice: "" };
+export const hooks = { afterSave: null };          // 저장할 때마다 부름 — 기기 사이 동기화(sync.js)가 씀
 
 export function loadStore() {
   let raw = null;
@@ -23,9 +24,15 @@ export function loadStore() {
 let warned = false;
 export function save() {
   if (S.demo) return true;                                   // 시안 화면: 저장 안 함
-  if (S.noStorage || S.blocked) { if (!warned) { toast(S.notice); warned = true; } return false; }
-  try { S.store.savedAt = Date.now(); localStorage.setItem(STORE_KEY, JSON.stringify(S.store)); return true; }
-  catch (e) { toast("저장 공간이 부족해요 — 「백업 받기」로 파일을 받아 두세요"); return false; }
+  if (S.blocked) { if (!warned) { toast(S.notice); warned = true; } return false; }
+  S.store.savedAt = Date.now();
+  let ok = false;
+  if (!S.noStorage) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(S.store)); ok = true; }
+    catch (e) { toast("이 기기 저장 공간이 부족해요 — 「백업 받기」로 파일을 받아 두세요"); }
+  } else if (!warned && !hooks.afterSave) { toast(S.notice); warned = true; }
+  if (hooks.afterSave) hooks.afterSave();                    // 로그인했으면 서버에도 (이 기기 저장이 막혀도 서버에는 올라감)
+  return ok;
 }
 
 // 복원 전에 지금 기록을 한 벌 보관 (되돌리기용)

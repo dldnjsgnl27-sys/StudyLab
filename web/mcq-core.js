@@ -443,6 +443,12 @@ export function mergeStores(cur, inc) {
   return out;
 }
 
+// 이 기기에 공부 기록이 있는지 (복원·첫 로그인 때 합칠지 정함)
+export function hasData(s) {
+  const n = o => Object.keys(o || {}).length, arr = o => Object.values(o || {}).some(a => Array.isArray(a) && a.length);
+  return !!(s && (n(s.packs) || (s.rounds || []).length || n(s.attempts) || n(s.interp) || n(s.explain) || n(s.intent) || arr(s.wordbook) || arr(s.cards) || n(s.theory) || arr(s.tbs)));
+}
+
 // 백업 파일인지 (옛 MCQ Lab 백업 포함)
 export function looksLikeBackup(d) {
   return isObj(d) && (isObj(d.ui) || Array.isArray(d.rounds) || isObj(d.packs) || isObj(d.attempts));
