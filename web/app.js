@@ -174,7 +174,11 @@ async function startSync() {
     setStore: st => { S.store = st; },
     saveLocal: () => save(),
     keepCopy: () => { try { localStorage.setItem(STORE_KEY + "_before_sync", JSON.stringify(S.store)); } catch (e) { /* 공간 부족 */ } },
-    onStatus: (s, info) => { syncSt = { s, info, at: s === "ok" ? info : syncSt.at }; paintSync(); },
+    onStatus: (s, info) => {
+      if (s === "offline" && /does not exist|schema cache|PGRST20\d|relation/i.test(info || "")) info = "Supabase에 표가 없어요 — SQL Editor에서 supabase/001_study_state.sql을 실행해 주세요";
+      if (s === "offline" && info !== syncSt.info) toast(/표가 없어요/.test(info) ? info : "서버에 못 올렸어요 — 이 기기에는 저장돼요. 연결되면 자동으로 올려요");
+      syncSt = { s, info, at: s === "ok" ? info : syncSt.at }; paintSync();
+    },
     onRemote: reason => {
       rebuild();
       if (busyTyping()) { toast("다른 기기 기록을 받았어요 — 쓰던 것을 저장하면 화면에 보여요"); return; }

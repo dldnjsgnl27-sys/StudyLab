@@ -50,6 +50,7 @@
 
 ## 다음 할 일
 - [x] 동기화 코드 (2026-12-14) — `sync.js` · `supabase/001_study_state.sql`
-- [ ] 사용자: StudyLab 전용 Supabase 프로젝트 만들기 → SQL 실행 → Authentication에서 로그인 계정 추가 → Project URL·publishable 키를 `config.js`에
+- [x] StudyLab 전용 Supabase 프로젝트 `emuhlipxlroknmshxjqs`(서울, Free) · 로그인 계정 1개(대시보드에서 만듦) · `config.js`에 URL·publishable 키 (2026-12-14)
+- [ ] 사용자 확인: SQL 실행 여부 · PC 먼저 로그인 → 휴대폰 로그인 · Authentication 「Allow new users to sign up」 끄기 권장
 - [ ] 세무사 2차 과목 탭 (과목 구성 받으면)
 - [ ] REG·AUD·FAR 문제 데이터 (같은 화면 그대로 씀)
