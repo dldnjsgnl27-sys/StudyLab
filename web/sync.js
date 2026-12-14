@@ -29,7 +29,12 @@ export function createSync(o) {
   };
   let M = readMeta();
   const writeMeta = () => { mem = JSON.parse(JSON.stringify(M)); try { o.storage.setItem(o.metaKey, JSON.stringify(M)); } catch (e) { /* 메모리로 계속 */ } };
-  const status = (s, info) => { if (o.onStatus) o.onStatus(s, info); };
+  let retryT = null, retryMs = 30000;              // 연결 안 되면 30초 → 1분 → … 5분마다 다시 시도
+  const status = (s, info) => {
+    if (s === "offline" && user) { clearTimeout(retryT); retryT = setTimeout(() => serial(() => pullNow("retry")), retryMs); if (retryT && retryT.unref) retryT.unref(); retryMs = Math.min(retryMs * 2, 300000); }
+    else if (s === "ok") { clearTimeout(retryT); retryMs = 30000; }
+    if (o.onStatus) o.onStatus(s, info);
+  };
   const json = v => JSON.stringify(v);
   const serial = fn => (chain = chain.then(() => fn().catch(err => status("offline", err && err.message || String(err)))));
 

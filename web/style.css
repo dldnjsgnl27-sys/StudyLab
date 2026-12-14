@@ -240,3 +240,8 @@ tr.g-ok td { background: var(--green-bg); } tr.g-bad td { background: var(--err-
   .fc-hint { display: none; }
 }
 .inp.sm { height: 28px; padding: 0 6px; font-size: 12px; }
+/* 등록 미리보기 */
+.rg-opt { flex-wrap: wrap; } .rg-opt label { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; color: var(--ink); }
+.rg-list { max-height: 46vh; overflow: auto; border: 1px solid var(--line2); border-radius: 8px; }
+.rg-list .tb td { vertical-align: top; } .rg-list .tb td:nth-child(4) { min-width: 220px; } .rg-list .tb td:nth-child(5) { min-width: 200px; }
+.rg-list .tb td:first-child, .rg-list .tb td:nth-child(2) { white-space: nowrap; }

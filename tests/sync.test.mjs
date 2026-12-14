@@ -22,6 +22,7 @@ function fakeServer() {
       };
       function run() {
         if (srv.offline) return { data: null, error: { message: "Failed to fetch" } };
+        if (srv.deny) return { data: null, error: { code: "42501", message: "permission denied for table study_state" } };
         if (!session) return { data: null, error: { message: "로그인 필요" } };
         const mine = db[session.user.id] || (db[session.user.id] = {});
         calls.push(op + ":" + (payload && payload.key || (filt.find(f => f[0] === "key") || [])[1] || "*"));
@@ -155,4 +156,20 @@ test("문제 데이터를 새로 올리면 data 칸만 다시 올림 · 창을 �
   await reopened.login();
   assert.equal(reopened.kept, 0);                                              // 같은 계정 · 같은 기기 → 처음 합치기 아님
   assert.equal(srv.db.u1.main.value.explain["T2-1"], "끊긴 채 쓴 개념");
+});
+
+test("「permission denied for table study_state」: 이 기기 기록은 그대로 → 권한 고친 뒤 다시 맞추면 전부 올라감", async () => {
+  const srv = fakeServer(); srv.deny = true;
+  const pc = device(srv, "pc", pcStart()), before = JSON.stringify(pc.store);
+  await pc.login();
+  assert.equal(pc.states.at(-1), "offline");
+  assert.equal(JSON.stringify(pc.store), before);                              // 이 기기 기록은 안 바뀜
+  assert.equal(srv.db.u1 && Object.keys(srv.db.u1).length || 0, 0);
+  pc.store.explain["T2-1"] = "권한 고치기 전에 쓴 개념"; pc.save(); await settle(pc);
+  srv.deny = false;                                                             // 002_grants.sql 실행
+  await pc.sync.pull("retry"); await settle(pc);
+  assert.equal(pc.states.at(-1), "ok");
+  assert.equal(srv.db.u1.main.value.explain["T2-1"], "권한 고치기 전에 쓴 개념");
+  assert.equal(srv.db.u1.data.value.packs.TCP2.questions.length, 2);
+  assert.equal(pc.kept, 0);
 });

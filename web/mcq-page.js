@@ -1,5 +1,5 @@
 // StudyLab — 과목 화면 (미국회계사 › TCP·REG·AUD·FAR 공통)
-//   왼쪽: 섹션 목록(진도) · 문제 데이터 올리기 · 해석·개념 가져오기(GPT 정리 붙여넣기 한 번 → 해석·개념·출제의도 + 영어단어장 + 개념 카드)
+//   왼쪽: 섹션 목록(진도) · ＋ 문제 등록(붙여넣기·JSON·Word) · 📋 학습자료 통합 등록(GPT 정리 붙여넣기 한 번 → 문제·해석·개념·출제의도·영어단어장·개념 카드)
 //   가운데 탭: MCQ(회독·오답 복습·즐겨찾기·해석·개념(예전 해설)·출제의도) · TBS(과목별) · 이론정리(섹션 × 단원 1~6: 이론 노트 / 개념 카드) · 영어단어장(섹션별·과목 전체)
 //   카드 공부 화면(영어단어장·개념 카드 공용)은 flash.js
 //   예전 「TCP · MCQ Lab」 규칙 그대로: 처음 푼 답이 성적(attempts, 안 바뀜) · 「오답만」에서 다시 풀기는 retry(성적 미반영)
@@ -75,7 +75,7 @@ function renderAll() {
   $("btnStats").onclick = openStats;
   const pane = $("pane");
   pane.addEventListener("change", e => { if (e.target.id === "mSec") selectSection(e.target.value); });
-  pane.addEventListener("click", e => { if (e.target.closest("[data-up]")) openData(); });
+  pane.addEventListener("click", e => { if (e.target.closest("[data-up]")) openRegister("mcq"); });
   renderSide(); renderPane();
 }
 
@@ -95,18 +95,17 @@ function renderSide() {
     }
     return `<div class="client ${s.id === cur ? "on" : ""}"><button type="button" class="pick" data-sec="${esc(s.id)}"><span class="nm">${esc(s.label)}</span>${sub}${bar}</button></div>`;
   }).join("");
-  const canBulk = !!(cur && bank().length);
   el.innerHTML = `
     <div class="sgrp list"><div class="sec">${esc(sj)} 섹션</div>
       <div class="clients">${rows || `<div class="sub">아직 섹션이 없어요</div>`}</div></div>
     <div class="sgrp tools">
-      <button type="button" class="btnp" id="btnData">＋ 문제 데이터 올리기</button>
-      <button type="button" class="btn" id="btnBulk" ${canBulk ? `title="GPT 정리를 붙여넣으면 해석·개념·출제의도가 문제마다 들어가고, 단어는 영어단어장·개념은 개념 카드로"` : `disabled title="문제가 있는 섹션을 먼저 고르세요"`}>📋 해석·개념 가져오기</button>
+      <button type="button" class="btnp" id="btnData" title="문제를 붙여넣거나 JSON·Word 파일로 — 새 번호만 추가돼요">＋ 문제 등록</button>
+      <button type="button" class="btn" id="btnBulk" title="ChatGPT 정리를 붙여넣으면 문제 원문·정답·해석·직독직해·단어·개념·출제의도·플래시카드를 번호대로 한 번에">📋 학습자료 통합 등록</button>
       ${hiddenN ? `<button type="button" class="lnk u" id="btnUnhide">숨긴 섹션 다시 보기 (${hiddenN})</button>` : ""}
     </div>`;
   el.querySelectorAll("[data-sec]").forEach(b => b.onclick = () => selectSection(b.dataset.sec));
-  $("btnData").onclick = openData;
-  if (canBulk) $("btnBulk").onclick = openBulk;
+  $("btnData").onclick = () => openRegister("mcq");
+  $("btnBulk").onclick = () => openRegister("all");
   const uh = $("btnUnhide"); if (uh) uh.onclick = unhideSections;
 }
 
@@ -121,11 +120,12 @@ function secPicker() {
   return `<label class="fld only-m">섹션 <select class="inp" id="mSec">${list.map(s => `<option value="${esc(s.id)}" ${s.id === cur ? "selected" : ""}>${esc(s.label)}${s.ready ? "" : " (문제 없음)"}</option>`).join("")}</select></label>`;
 }
 function firstHint() {
-  if (Object.keys(st().packs).length) return `왼쪽 <b>＋ 문제 데이터 올리기</b>로 JSON·Word 파일을 올리면 문제가 나타나요.`;
-  return `왼쪽 <b>＋ 문제 데이터 올리기</b>로 JSON·Word 파일을 올리면 문제가 나타나요.<br>예전 「TCP · MCQ Lab」 기록이 있으면: 예전 파일에서 <b>백업</b> → 여기 맨 위 <b>복원</b> → <b>합치기</b>`;
+  const how = `왼쪽 <b>＋ 문제 등록</b>(붙여넣기·JSON·Word)이나 <b>📋 학습자료 통합 등록</b>(ChatGPT 정리 붙여넣기)으로 문제를 넣으면 나타나요.`;
+  if (Object.keys(st().packs).length) return how;
+  return how + `<br>예전 「TCP · MCQ Lab」 기록이 있으면: 예전 파일에서 <b>백업</b> → 여기 맨 위 <b>복원</b> → <b>합치기</b>`;
 }
 function emptyBox(title, sub, up) {
-  return `<div class="empty card">${title}${sub ? `<div class="sub" style="margin-top:6px;line-height:1.7">${sub}</div>` : ""}${up ? `<div style="margin-top:14px"><button type="button" class="btnp" data-up>＋ 문제 데이터 올리기</button></div>` : ""}</div>`;
+  return `<div class="empty card">${title}${sub ? `<div class="sub" style="margin-top:6px;line-height:1.7">${sub}</div>` : ""}${up ? `<div style="margin-top:14px"><button type="button" class="btnp" data-up>＋ 문제 등록</button></div>` : ""}</div>`;
 }
 function renderPane() {
   flash = null;                                      // 다른 화면을 그리면 카드 공부는 끝
@@ -475,162 +475,115 @@ function openStats() {
     <div class="scroll"><table class="tb"><thead><tr><th>회독</th><th class="r">풀이</th><th class="r">정답</th><th class="r">오답</th><th class="r">정답률</th><th class="r">평균시간</th></tr></thead><tbody>${rRows || `<tr><td colspan="6" class="sub">아직 회독이 없어요</td></tr>`}</tbody></table></div>` : ""}`);
 }
 
-/* ═════════ 문제 데이터 올리기 (JSON · Word) ═════════ */
-const DATA_FORMAT =
-`문제 JSON이나 Word 파일을 올리면 섹션으로 들어가요. (파일은 브라우저 안에서만 읽어요)
-· 형식 A) 문제 배열  [ {number, id, source, status, question, options, answer}, … ]
-· 형식 B) { "section":"TCP2", "label":"TCP 2", "chapters":[…], "questions":[ … ] }
-· number(T2-1)가 문제의 고유 번호예요 · status "REVIEW_REQUIRED"는 출제에서 빠져요
-· 섹션 칸을 비우면 번호로 자동: T2-… → TCP2 · R1-… → REG1 · A3-… → AUD3 · F1-… → FAR1
-· 같은 섹션을 다시 올리면 문제만 바뀌고 학습기록(회독·해석 등)은 그대로예요
-■ Word(.docx) — 한 문제를 이렇게 (줄마다)
-  T2-1. MCQ-04752
+/* ═════════ 등록 — 「＋ 문제 등록」 · 「📋 학습자료 통합 등록」 (붙여넣기만으로 됨 · 파일은 선택) ═════════
+   규칙: mcq-core.js parseStudyText(글) · jsonEntries(JSON) → planRegistration(미리보기·검사) → applyRegistration(넣기)
+   문제는 추가만 (같은 번호는 「새 내용으로 수정」을 고를 때만) · 회독·풀이 기록은 그대로 · 단어·카드는 겹치면 건너뜀 */
+const REG_HELP = {
+  mcq:
+`문제를 붙여넣으면 번호마다 나눠서 넣어요. JSON도 그대로 붙여넣기 돼요 (파일은 선택).
+  T2-11. MCQ-04752        ← 번호 (MCQ ID는 있으면)
   문제 지문 …
   A. 보기 A
   B. 보기 B
   C. 보기 C
   D. 보기 D
-  정답: B      ← 정답을 비우면 「검토 필요」로 출제에서 빠져요
-  (문제 사이는 빈 줄 · 한 파일에 여러 문제 이어서 써도 돼요)`;
-
-function openData() {
-  let staged = null, loaded = "";
-  const m = openModal("문제 데이터 올리기 (JSON / Word)", `
-    <div class="fmt">${esc(DATA_FORMAT)}</div>
-    <div class="bar">
-      <input type="file" id="dFile" accept="application/json,.json" hidden><button type="button" class="btn" id="dPick">📄 JSON 파일 선택</button>
-      <input type="file" id="dDocx" accept=".docx" hidden><button type="button" class="btn" id="dDocxPick">📝 Word(.docx) 선택</button>
-      <span class="sub" id="dName"></span>
-    </div>
-    <label class="fld col">섹션 ID <input class="inp" id="dSec" placeholder="비우면 문제번호에서 자동 (예: T2-1 → TCP2)"></label>
-    <div class="preview" id="dPrev" hidden></div>
-    <div class="bar"><button type="button" class="btnp" id="dApply">이 섹션으로 추가</button><span class="sub">학습기록은 문제번호로 이어져서, 다시 올려도 사라지지 않아요.</span></div>`);
-  const preview = () => {
-    const box = $("dPrev"); box.hidden = false;
-    if (!loaded) { box.textContent = "파일을 먼저 고르세요."; staged = null; return; }
-    try {
-      const { pack, problems } = C.parseDataJSON(loaded);
-      const sid = C.deriveSectionId(pack.questions, $("dSec").value || pack.section, U().subj);
-      const subj = C.SUBJECTS.includes(pack.subject) ? pack.subject : (C.subjectFromId(sid) || U().subj);
-      const label = pack.label || (C.SECTION_META[sid] ? C.SECTION_META[sid].label : sid);
-      const rr = pack.questions.filter(q => q.status === "REVIEW_REQUIRED").length;
-      const old = st().packs[sid];
-      const first = pack.questions[0], last = pack.questions[pack.questions.length - 1];
-      staged = { sid, subj, label, pack };
-      box.textContent = `과목: ${subj}${subj !== U().subj ? `  (→ ${subj} 탭에 들어가요)` : ""}\n섹션: ${sid} (${label})\n문항: 총 ${pack.questions.length}개 · 출제 ${pack.questions.length - rr}개 · 검토 필요(제외) ${rr}개\n번호: ${first.number || first.qid} ~ ${last.number || last.qid}`
-        + (old ? `\nℹ 이미 있는 섹션 — 문제만 바뀌고 학습기록은 그대로예요 (지금 ${(old.questions || []).length}문항)` : "")
-        + (problems.length ? `\n⚠ 확인 필요 ${problems.length}건: ${problems.slice(0, 4).join(", ")}${problems.length > 4 ? " …" : ""}` : `\n✓ 검증 통과`);
-    } catch (e) { staged = null; box.textContent = "읽기 실패: " + e.message; }
-  };
-  $("dPick").onclick = () => $("dFile").click();
-  $("dDocxPick").onclick = () => $("dDocx").click();
-  $("dFile").onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
-    $("dName").textContent = f.name + " 읽는 중…";
-    try { loaded = await f.text(); $("dName").textContent = f.name + " ✓"; preview(); }
-    catch (err) { $("dName").textContent = f.name + " ✗"; toast("파일을 읽지 못했어요"); }
-    e.target.value = "";
-  };
-  $("dDocx").onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
-    $("dName").textContent = f.name + " 읽는 중…";
-    try {
-      const pack = C.parseMcqText(await C.readDocxFile(f));
-      if (!pack.questions.length) throw new Error("문제를 찾지 못했어요 (형식 확인)");
-      loaded = JSON.stringify(pack); $("dName").textContent = f.name + ` ✓ (${pack.questions.length}문항 인식)`; preview();
-    } catch (err) {
-      $("dName").textContent = f.name + " ✗"; staged = null; loaded = "";
-      const box = $("dPrev"); box.hidden = false; box.textContent = "Word 읽기 실패: " + (/^(no-ds|not-zip|bad-zip|no-doc)$/.test(err.message) ? C.fileError(err) : err.message);
-    }
-    e.target.value = "";
-  };
-  $("dSec").oninput = () => { if (loaded) preview(); };
-  $("dApply").onclick = () => {
-    if (!staged) preview();
-    if (!staged) { toast("먼저 파일을 고르세요"); return; }
-    const { sid, subj, label, pack } = staged;
-    st().packs[sid] = Object.assign({}, pack, { label: pack.label || label, subject: subj });   // 문제 데이터만 바꿈 (기록은 그대로)
-    st().hiddenSections = st().hiddenSections.filter(x => x !== sid);
-    U().subj = subj; U().sec[subj] = sid; U().filter = "all";
-    rebuild();
-    const b = bank(sid); if (!b.some(q => q.qid === U().q[sid])) U().q[sid] = b[0] ? b[0].qid : "";
-    roundIdOf(sid, true); resetPanels(); save(); m.close();
-    if (hooks.onSubject) hooks.onSubject(); else renderAll();
-    toast(`${sid} 추가됨 · 출제 ${b.length}문항`);
-  };
-}
-
-/* ═════════ 해석 · 개념 · 출제의도 가져오기 (GPT 정리 붙여넣기 — 단어 → 영어단어장 · 개념 → 개념 카드) ═════════ */
-const BULK_FORMAT =
-`GPT 정리를 그대로 붙여넣으면 문제번호대로 들어가요. (소제목 뒤 ':' · 굵은 글씨 ** · 코드 블록 \`\`\` 표시는 있어도 돼요)
-  T2-1            ← 문제 번호 (T2-1 / [T2-1] / 1 / 1번 / #1 모두 가능)
-  전체해석: …
-  직독직해: …
-  암기단어:
-  going concern | 계속기업       ← 영어단어장에도 들어가요
-  개념:
-  Basis | 손익을 계산하는 기준 금액   ← 「용어 | 설명」 줄은 개념 카드로
-  출제의도: …
-· 항목은 있는 것만 넣어도 돼요. 예전 이름 「해설:」도 개념으로 읽어요.
-· 번호 전체(T2-1)를 쓰면 그 문제에, 숫자만(1) 쓰면 지금 고른 섹션의 1번에 넣어요.`;
-
-function openBulk() {
-  const sec = curSec(); if (!sec) return;
-  const m = openModal("해석 · 개념 · 출제의도 가져오기 (GPT 정리 붙여넣기)", `
-    <div class="fmt">${esc(BULK_FORMAT)}</div>
-    <div class="bar"><input type="file" id="bFile" accept=".txt,.md,.docx,text/plain" hidden><button type="button" class="btn" id="bPick">📄 파일 선택 (.docx / .txt / .md)</button><span class="sub" id="bName"></span></div>
-    <textarea class="edit" id="bText" rows="9" placeholder="GPT가 정리해 준 내용을 여기에 붙여넣으세요"></textarea>
+  정답: B                 ← 없으면 「검토 필요」로 넣고 출제에서 빼요
+· 문제 사이는 빈 줄 · 섹션은 번호로 자동 (T2- → TCP2 · R1- → REG1 · A3- → AUD3 · F1- → FAR1)
+· 이미 있는 문제와 회독·풀이 기록은 그대로 — 새 번호만 추가돼요`,
+  all:
+`ChatGPT 정리를 그대로 붙여넣으면 번호마다 각 메뉴에 들어가요 (굵은 글씨 ** · 코드 블록 표시가 있어도 돼요).
+  T2-11. MCQ-04752
+  문제: 지문 … / A. … B. … C. … D. … / 정답: C      → 처음 보는 번호면 문제로 등록
+  전체해석 · 직독직해                              → 해석
+  암기단어 (한 줄에 「단어 | 뜻」)                  → 해석 + 영어단어장
+  개념 · 출제의도                                  → 개념 · 출제의도 칸
+  플래시카드 (한 줄에 「앞면 | 뒷면」)              → 개념 카드
+· 있는 칸만 넣어도 돼요 · 이미 있는 번호는 아래 「유지 / 수정」대로 · 같은 단어·카드는 한 번만 · 회독·풀이 기록은 그대로`,
+};
+const ST_LABEL = { new: ["ok", "새 문제"], update: ["warn", "수정"], keep: ["gray", "기존 유지"], same: ["gray", "변경 없음"], notes: ["ok", "자료 추가"], error: ["err", "오류"] };
+function openRegister(kind) {
+  const all = kind === "all", sec = curSec();
+  const m = openModal(all ? "📋 학습자료 통합 등록" : "＋ 문제 등록", `
+    <div class="fmt">${esc(REG_HELP[all ? "all" : "mcq"])}</div>
+    <textarea class="edit" id="rgText" rows="10" placeholder="${all ? "ChatGPT 정리를 그대로 붙여넣으세요" : "문제를 붙여넣으세요 (글 또는 JSON)"}"></textarea>
+    <div class="bar"><span class="sub">파일에서 불러오기 (선택)</span>
+      ${all ? `<input type="file" id="rgFile" accept=".txt,.md,.docx,text/plain" hidden><button type="button" class="btn sm" data-pick="rgFile">📄 파일 (.docx · .txt · .md)</button>`
+        : `<input type="file" id="rgFile" accept="application/json,.json,.txt,.md,.docx,text/plain" hidden><button type="button" class="btn sm" data-pick="rgFile">📄 JSON · Word · 텍스트 파일</button>`}
+      <span class="sub" id="rgName"></span></div>
     <div class="col-gap">
-      <label class="opt"><input type="checkbox" id="bWords" ${U().bulkWords === false ? "" : "checked"}> 암기단어 → 영어단어장에도 넣기</label>
-      <label class="opt"><input type="checkbox" id="bCards" ${U().bulkCards === false ? "" : "checked"}> 개념의 「용어 | 설명」 줄 → 개념 카드 만들기 · 단원 <select class="inp sm" id="bUnit">${unitOpts(cardUnit())}</select></label>
-      <label class="opt"><input type="checkbox" id="bOver"> 기존 해석·개념·출제의도 덮어쓰기 (끄면 비어 있는 칸만 채워요)</label>
+      ${all ? "" : `<label class="fld">섹션 지정 (선택) <input class="inp" id="rgSec" placeholder="비우면 번호로 자동 (T2-1 → TCP2)" style="min-width:240px"></label>`}
+      <div class="opt rg-opt">같은 번호 문제가 이미 있으면 <label><input type="radio" name="rgSame" value="keep" checked> 기존 문제 유지</label><label><input type="radio" name="rgSame" value="update"> 새 내용으로 수정</label></div>
+      ${all ? `<div class="opt rg-opt">해석·개념·출제의도 <label><input type="radio" name="rgNote" value="fill" checked> 비어 있는 칸만 채움</label><label><input type="radio" name="rgNote" value="over"> 덮어쓰기</label></div>
+      <label class="opt"><input type="checkbox" id="rgWords" checked> 암기단어 → 영어단어장</label>
+      <label class="opt"><input type="checkbox" id="rgCards" checked> 플래시카드 → 개념 카드 · 단원 <select class="inp sm" id="rgUnit">${unitOpts(cardUnit())}</select></label>
+      <label class="opt"><input type="checkbox" id="rgConcept" checked> 플래시카드 칸이 없는 문제는 개념의 「용어 | 설명」 줄을 카드로</label>` : ""}
     </div>
-    <div class="bar"><button type="button" class="btn" id="bPrev">미리보기</button><button type="button" class="btnp" id="bApply">적용</button></div>
-    <div class="preview" id="bBox" hidden></div>`);
-  const subjBanks = () => { const o = {}; sectionsOf(U().subj, { withHidden: true }).forEach(s => { o[s.id] = BANKS[s.id] || []; }); return o; };
-  const resolve = () => C.parseBulk($("bText").value).map(e => ({ e, q: C.bulkTarget(e, subjBanks(), sec) }));
+    <div class="bar"><button type="button" class="btn" id="rgPrev">미리보기·검사</button><button type="button" class="btnp" id="rgGo" disabled>등록</button><span class="sub" id="rgSum"></span></div>
+    <div id="rgOut"></div>`, { width: 900 });
+  let plan = null, meta = null, timer = null;
+  const val = id => $(id) ? $(id).value : "";
+  const opts = () => ({
+    subj: U().subj, curSec: sec, secOverride: all ? "" : val("rgSec"), meta,
+    sameMode: m.body.querySelector('[name="rgSame"]:checked').value,
+    noteMode: all ? m.body.querySelector('[name="rgNote"]:checked').value : "fill",
+    useNotes: all, words: all && $("rgWords").checked, cards: all && $("rgCards").checked, conceptCards: all && $("rgConcept").checked,
+    cardUnit: all ? Number($("rgUnit").value) || 1 : cardUnit(),
+  });
   const preview = () => {
-    const rows = resolve(), box = $("bBox"); box.hidden = false;
-    if (!rows.length) { box.textContent = "알아본 문제가 없어요. 형식을 확인하세요."; return; }
-    const ok = rows.filter(r => r.q), bad = rows.filter(r => !r.q);
-    const nW = ok.reduce((t, r) => t + C.parseWords(r.e.f.words).length, 0), nC = ok.reduce((t, r) => t + C.cardLines(r.e.f.explain).length, 0);
-    const lines = ok.slice(0, 10).map(r => { const f = r.e.f, p = []; if (f.full) p.push("전체해석"); if (f.literal) p.push("직독직해"); if (f.words) p.push(`단어 ${C.parseWords(f.words).length}`); if (f.explain) p.push(`개념${C.cardLines(f.explain).length ? ` (카드 ${C.cardLines(f.explain).length})` : ""}`); if (f.intent) p.push("출제의도"); return `· ${r.q.qid}: ${p.join(", ") || "(빈 항목)"}`; });
-    box.textContent = `알아본 문제 ${ok.length}개 · 단어 ${nW}개 · 개념 카드 후보 ${nC}장
-` + lines.join("\n") + (ok.length > 10 ? `
-… 외 ${ok.length - 10}개` : "") +
-      (bad.length ? `
-⚠ 못 찾은 번호 ${bad.length}개는 건너뛰어요: ${bad.slice(0, 6).map(r => r.e.qid || r.e.n).join(", ")}` : "");
+    if (!m.el.isConnected) return;                    // 창을 닫은 뒤 늦게 온 미리보기는 무시
+    const text = $("rgText").value, out = $("rgOut");
+    plan = null; $("rgGo").disabled = true; $("rgSum").textContent = "";
+    if (!text.trim()) { out.innerHTML = ""; return; }
+    let entries, probs = [], how;
+    try {
+      if (C.looksLikeJSON(text)) { if (all) throw new Error("JSON은 「＋ 문제 등록」에 붙여넣어 주세요"); const j = C.jsonEntries(text); entries = j.entries; meta = j.meta; probs = j.problems; how = "JSON"; }
+      else { entries = C.parseStudyText(text); meta = null; how = "글"; }
+    } catch (e) { out.innerHTML = `<div class="notice">읽기 실패: ${esc(e.message)}</div>`; return; }
+    if (!entries.length) { out.innerHTML = `<div class="notice">문제 번호를 못 찾았어요 — 번호(예: T2-11)를 한 줄에 따로 써 주세요.</div>`; return; }
+    plan = C.planRegistration(st(), entries, opts());
+    const c = plan.counts;
+    $("rgSum").textContent = `${how} ${entries.length}문제 — ` + [c.new && `새 문제 ${c.new}`, c.update && `수정 ${c.update}`, c.keep && `기존 유지 ${c.keep}`, c.same && `변경 없음 ${c.same}`, c.notes && `자료 추가 ${c.notes}`,
+      all && `단어 ${c.words}`, all && `카드 ${c.cards}`, c.error && `오류 ${c.error}`].filter(Boolean).join(" · ");
+    $("rgGo").disabled = !c.usable;
+    $("rgGo").textContent = c.error && c.usable ? `오류 ${c.error}개 빼고 등록` : "등록";
+    const other = [...new Set(plan.items.filter(i => i.status === "new").map(i => C.subjectOfSection(st(), i.sec) || C.subjectFromId(i.sec)).filter(sj => sj && sj !== U().subj))];
+    out.innerHTML = (probs.length ? `<div class="notice">JSON 확인 필요 ${probs.length}건: ${esc(probs.slice(0, 5).join(", "))}${probs.length > 5 ? " …" : ""}</div>` : "")
+      + (other.length ? `<div class="notice">${esc(other.join("·"))} 탭에도 들어가요</div>` : "")
+      + `<div class="scroll rg-list"><table class="tb"><thead><tr><th>번호</th><th>섹션</th><th>상태</th><th>들어갈 것</th><th>확인할 것</th></tr></thead><tbody>${plan.items.map(it => {
+        const L = ST_LABEL[it.status] || ["gray", it.status];
+        return `<tr><td><b>${esc(it.qid)}</b></td><td class="sub">${esc(it.sec)}</td><td><span class="chip ${L[0]}">${L[1]}</span></td><td>${esc(it.parts.join(" · ") || "—")}</td><td class="sub">${esc([...it.errors, ...it.warns].join(" / "))}</td></tr>`;
+      }).join("")}</tbody></table></div>`;
   };
-  $("bPick").onclick = () => $("bFile").click();
-  $("bFile").onchange = async e => {
+  const soon = () => { clearTimeout(timer); timer = setTimeout(preview, 250); };
+  $("rgText").addEventListener("input", soon);
+  m.body.querySelectorAll("input[type=radio], input[type=checkbox], select").forEach(x => x.addEventListener("change", preview));
+  if ($("rgSec")) $("rgSec").addEventListener("input", soon);
+  $("rgPrev").onclick = preview;
+  m.body.querySelector("[data-pick]").onclick = () => $("rgFile").click();
+  $("rgFile").onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
-    $("bName").textContent = f.name + " 읽는 중…";
-    try { $("bText").value = await C.readTextFile(f); $("bName").textContent = f.name + " ✓"; preview(); }
-    catch (err) { $("bName").textContent = f.name + " ✗"; toast(C.fileError(err)); }
+    $("rgName").textContent = f.name + " 읽는 중…";
+    try { $("rgText").value = await C.readTextFile(f); $("rgName").textContent = f.name + " ✓"; preview(); }
+    catch (err) { $("rgName").textContent = f.name + " ✗"; toast(C.fileError(err)); }
     e.target.value = "";
   };
-  $("bText").addEventListener("paste", () => setTimeout(preview, 0));
-  $("bPrev").onclick = preview;
-  $("bApply").onclick = () => {
-    const over = $("bOver").checked, doW = $("bWords").checked, doC = $("bCards").checked, unit = Number($("bUnit").value) || 1;
-    U().bulkWords = doW; U().bulkCards = doC; U().cardUnit = unit;
-    let applied = 0, words = 0, cards = 0;
-    for (const { e, q } of resolve()) {
-      if (!q) continue;
-      const id = q.qid, f = e.f; let touched = false;
-      const it = Object.assign({ full: "", literal: "", words: "" }, st().interp[id] || {});
-      ["full", "literal", "words"].forEach(k => { if (f[k] && (over || !it[k])) { it[k] = f[k]; touched = true; } });
-      if (touched) st().interp[id] = it;
-      for (const k of ["explain", "intent"]) if (f[k] && (over || !st()[k][id])) { st()[k][id] = f[k]; touched = true; }
-      if (doW && f.words) words += addWords(q.section, C.parseWords(f.words).map(w => Object.assign({ q: id }, w))).added;
-      if (doC && f.explain) cards += addCards(q.section, unit, C.cardLines(f.explain).map(c => Object.assign({ q: id }, c))).added;
-      if (touched) applied++;
+  $("rgGo").onclick = () => {
+    preview(); if (!plan || !plan.counts.usable) return;
+    const o = opts(); if (all) U().cardUnit = o.cardUnit;
+    const d = C.applyRegistration(st(), plan, o);
+    rebuild();
+    // 지금 섹션에 문제가 없으면 새로 넣은 섹션으로
+    const firstNew = plan.items.find(i => i.status === "new");
+    let moved = false;
+    if (firstNew && !bank(sec || "").length) {
+      const sj = C.subjectOfSection(st(), firstNew.sec) || U().subj;
+      moved = sj !== U().subj; U().subj = sj; U().sec[sj] = firstNew.sec; U().filter = "all";
     }
-    save(); m.close();
-    renderSide(); renderPane();
-    toast(applied || words || cards ? `넣었어요: 문제 ${applied}개 · 영어단어 ${words}개 · 개념 카드 ${cards}장 (단원 ${unit})` : "새로 넣을 내용이 없어요 (이미 있거나 번호를 못 찾음)");
+    clearTimeout(timer); roundIdOf(curSec(), true); resetPanels(); save(); m.close();
+    if (moved && hooks.onSubject) hooks.onSubject(); else { renderSide(); renderPane(); }
+    toast(`등록했어요 — 새 문제 ${d.new}${d.update ? ` · 수정 ${d.update}` : ""}${all ? ` · 자료 ${d.notes} · 단어 ${d.words} · 카드 ${d.cards}` : ""}`);
   };
-  $("bText").focus();
+  $("rgText").focus();
 }
 
 /* ═════════ TBS (과목별) ═════════ */
@@ -641,10 +594,10 @@ function renderTbs() {
   const sj = U().subj;
   if (tbsState.key !== sj) tbsState = { key: sj, idx: 0, ans: {}, graded: false, reveal: {} };
   const list = tbsList();
-  const upBar = `<button type="button" class="btn" id="tbsUpload">📄 TBS 파일 올리기 (JSON)</button><input type="file" id="tbsFile" accept="application/json,.json" hidden>`;
+  const upBar = `<button type="button" class="btnp" id="tbsPaste" title="TBS JSON을 붙여넣어 등록 (같은 번호는 갱신)">📋 TBS 붙여넣기</button><button type="button" class="btn" id="tbsUpload">📄 TBS 파일 (JSON)</button><input type="file" id="tbsFile" accept="application/json,.json" hidden>`;
   if (!list.length) {
     pane.innerHTML = `<div class="bar">${upBar}<span class="sub">${esc(sj)} TBS · 여러 파일로 나눠 올려도 돼요 (번호 기준으로 추가·갱신)</span></div>
-      ${emptyBox(`아직 ${esc(sj)} TBS 문제가 없어요.`, "직접 만든 TBS JSON 파일을 올리면 여기서 풀 수 있어요. 파일은 브라우저 안에서만 읽어요.")}`;
+      ${emptyBox(`아직 ${esc(sj)} TBS 문제가 없어요.`, "TBS JSON을 「📋 TBS 붙여넣기」로 붙여넣거나 파일로 올리면 여기서 풀 수 있어요.")}`;
     wireTbsUpload(); return;
   }
   if (tbsState.idx >= list.length || tbsState.idx < 0) tbsState.idx = 0;
@@ -714,20 +667,39 @@ function renderTbs() {
   pane.querySelectorAll("[data-tc]").forEach(b => b.onclick = () => { const i = Number(b.dataset.ti); if (tbsState.reveal[i]) return; tbsState.reveal[i] = { pick: b.dataset.tc }; renderTbs(); });
   pane.querySelectorAll("[data-tr]").forEach(b => b.onclick = () => { tbsState.reveal[Number(b.dataset.tr)] = {}; renderTbs(); });
 }
+function tbsAdd(text) {
+  const data = JSON.parse(text);
+  const arr = Array.isArray(data) ? data : (data.tbs || data.questions || []);
+  if (!Array.isArray(arr) || !arr.length) throw new Error("TBS 항목을 찾지 못했어요 (tbs 배열 확인)");
+  const sj = U().subj, r = C.tbsMerge(tbsList(), arr);
+  st().tbs[sj] = r.list; save();
+  tbsState = { key: sj, idx: 0, ans: {}, graded: false, reveal: {} }; renderTbs();
+  toast(`TBS 등록: 추가 ${r.added}개${r.upd ? `, 갱신 ${r.upd}개` : ""}`);
+}
+function openTbsPaste() {
+  const m = openModal(`📋 ${U().subj} TBS 붙여넣기`, `<div class="fmt">TBS JSON을 그대로 붙여넣으세요. 같은 번호(number)는 새 내용으로 갱신, 새 번호는 추가돼요.
+  [ { "number": "TBS-1", "title": "…", "scenario": "…", "parts": [ { "title": "Part 1", "rows": [ { "prompt": "…", "type": "numeric", "answer": 21000 } ] } ] } ]</div>
+    <textarea class="edit" id="tpText" rows="12" placeholder="여기에 붙여넣으세요"></textarea>
+    <div class="preview" id="tpPrev" hidden></div>
+    <div class="bar"><button type="button" class="btnp" id="tpGo">등록</button></div>`, { width: 720 });
+  const check = () => {
+    const box = $("tpPrev"); box.hidden = false;
+    try { const d = JSON.parse($("tpText").value); const arr = Array.isArray(d) ? d : (d.tbs || d.questions || []); const have = new Set(tbsList().map(x => x.number));
+      const nums = arr.map((x, i) => String(x.number || x.qid || "T-" + (tbsList().length + i + 1)));
+      box.textContent = `TBS ${arr.length}개 — 새로 ${nums.filter(n => !have.has(n)).length} · 갱신 ${nums.filter(n => have.has(n)).length}`; return true; }
+    catch (e) { box.textContent = "JSON 형식이 아니에요: " + e.message; return false; }
+  };
+  $("tpText").addEventListener("input", () => { if ($("tpText").value.trim()) check(); });
+  $("tpGo").onclick = () => { if (!check()) return; try { tbsAdd($("tpText").value); m.close(); } catch (e) { toast(e.message); } };
+  $("tpText").focus();
+}
 function wireTbsUpload() {
+  const pb = $("tbsPaste"); if (pb) pb.onclick = openTbsPaste;
   const btn = $("tbsUpload"), inp = $("tbsFile"); if (!btn || !inp) return;
   btn.onclick = () => inp.click();
   inp.onchange = async e => {
     const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-    try {
-      const data = JSON.parse(await f.text());
-      const arr = Array.isArray(data) ? data : (data.tbs || data.questions || []);
-      if (!Array.isArray(arr) || !arr.length) { toast("TBS 항목을 찾지 못했어요 (tbs 배열 확인)"); return; }
-      const sj = U().subj, r = C.tbsMerge(tbsList(), arr);
-      st().tbs[sj] = r.list; save();
-      tbsState = { key: sj, idx: 0, ans: {}, graded: false, reveal: {} }; renderTbs();
-      toast(`TBS 불러오기: 추가 ${r.added}개${r.upd ? `, 갱신 ${r.upd}개` : ""}`);
-    } catch (err) { toast("불러오기 실패: JSON 형식을 확인하세요"); }
+    try { tbsAdd(await f.text()); } catch (err) { toast("불러오기 실패: " + (err.message || "JSON 형식을 확인하세요")); }
   };
 }
 

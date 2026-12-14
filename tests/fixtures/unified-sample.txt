@@ -1,0 +1,44 @@
+```
+T2-11. MCQ-04752
+문제:
+Which form does a C corporation use to file its annual federal income tax return?
+A. Form 1040
+B. Form 1065
+C. Form 1120
+D. Form 1120-S
+정답: C
+전체해석: C 법인이 연간 연방 소득세 신고서를 낼 때 쓰는 양식은? A. 1040 B. 1065 C. 1120 D. 1120-S
+직독직해:
+Which form / 어느 양식을
+does a C corporation use / C 법인이 쓰는가
+암기단어:
+file | (서류를) 제출하다
+annual | 연간의
+개념:
+C corporation은 Form 1120으로 신고하고 법인세율은 21%예요.
+출제의도: 사업체별 신고 양식 구분 — 1120과 1120-S 함정
+플래시카드:
+C corporation 신고 양식 | Form 1120
+S corporation 신고 양식 | Form 1120-S
+
+**T2-12**
+Which entity files Form 1065?
+A) Partnership
+B) C corporation
+C) Trust
+D) Sole proprietorship
+**정답:** A
+**암기단어:**
+- partnership | 파트너십
+- file | 제출하다
+**개념:**
+Partnership | Form 1065, 파트너십 자체는 소득세를 안 냄
+Answer A is the only pass-through entity listed.
+**출제의도:** 통과 과세 이해
+
+T2-13. Which of the following is NOT a requirement for S corporation status?
+A. Domestic corporation
+B. No more than 100 shareholders
+C. Only one class of stock
+D. Must have a calendar year end
+정답: D

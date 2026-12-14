@@ -187,3 +187,89 @@ test("GPT 업로드 형식: 개념(예전 해설)·단어·카드 줄 · 굵은 
   assert.equal(b.f.intent, "통과 과세(pass-through) 이해");
   assert.equal(C.parseBulk("T2-1\n해설: 예전 이름")[0].f.explain, "예전 이름");               // 예전 「해설:」도 개념으로
 });
+
+/* ── 붙여넣기 등록 ── */
+const uni = () => readFileSync(fx("unified-sample.txt"), "utf8");
+function regStore() {
+  const s = C.migrate(oldBackup());                                             // TCP2: T2-1, T2-2, T2-3(검토) + 회독·풀이 기록
+  s.wordbook.TCP2 = [{ id: "w1", term: "file", meaning: "제출", done: true, at: 1 }];
+  s.cards.TCP2 = [{ id: "c1", unit: 1, front: "S corporation 신고 양식", back: "1120-S", known: true, seen: 1, at: 1 }];
+  return s;
+}
+test("통합 붙여넣기 읽기: 번호·MCQ ID·지문·보기·정답 + 해석·직독직해·단어·개념·출제의도·플래시카드", () => {
+  const es = C.parseStudyText(uni());
+  assert.deepEqual(es.map(e => [e.qid, e.mcqId, Object.keys(e.options).join(""), e.answer]), [["T2-11", "MCQ-04752", "ABCD", "C"], ["T2-12", "", "ABCD", "A"], ["T2-13", "", "ABCD", "D"]]);
+  assert.equal(es[0].stem, "Which form does a C corporation use to file its annual federal income tax return?");
+  assert.equal(es[0].options.D, "Form 1120-S");
+  assert.ok(es[0].f.full.includes("A. 1040"));                                    // 해석 안의 「A.」는 보기가 아님
+  assert.equal(es[0].f.literal.split("\n").length, 2);
+  assert.deepEqual(C.parseCards(es[0].f.cards).cards.map(c => c.front), ["C corporation 신고 양식", "S corporation 신고 양식"]);
+  assert.equal(es[1].stem, "Which entity files Form 1065?");                      // 「문제:」 없이 번호 바로 아래 지문
+  assert.ok(es[1].f.explain.includes("Answer A is the only"));                    // 개념 안의 「Answer A」는 정답으로 안 읽음
+  assert.equal(es[1].answer, "A");
+  assert.ok(es[2].stem.startsWith("Which of the following is NOT"));            // 번호와 지문이 한 줄
+  const word = C.parseStudyText(readFileSync(fx("gpt-upload-sample.txt"), "utf8"));   // 예전 해석·개념만 형식도 그대로
+  assert.deepEqual(word.map(e => [e.qid, e.hasQ]), [["T2-1", false], ["T2-2", false]]);
+  const mcq = C.parseStudyText("T2-1. MCQ-04752\n문제 지문 …\nA. 보기 A\nB. 보기 B\nC. 보기 C\nD. 보기 D\n정답: B\n\nT2-2\n지문2\nA. a\nB. b\nC. c\nD. d\n정답:");
+  assert.deepEqual(mcq.map(e => [e.qid, e.stem, e.answer]), [["T2-1", "문제 지문 …", "B"], ["T2-2", "지문2", ""]]);
+});
+
+test("등록 미리보기: 새 문제만 추가 · 같은 번호는 유지/수정 · 단어·카드 중복 빼기 · 없는 번호 오류", () => {
+  const s = regStore();
+  const text = uni() + "\n\nT2-1\n지문 바뀜\nA. a\nB. b\nC. c\nD. d\n정답: B\n\nT2-2\n전체해석: 2번 해석\n\nT9-1\n개념: 없는 문제";
+  const es = C.parseStudyText(text);
+  const keep = C.planRegistration(s, es, { subj: "TCP", curSec: "TCP2", cardUnit: 1 });
+  const by = q => keep.items.find(i => i.qid === q);
+  assert.deepEqual(["T2-11", "T2-12", "T2-13", "T2-1", "T2-2", "T9-1"].map(q => by(q).status), ["new", "new", "new", "keep", "notes", "error"]);
+  assert.equal(by("T2-11").sec, "TCP2");
+  assert.deepEqual(by("T2-11").words.map(w => w.term), ["annual"]);               // file은 이미 단어장에 있음
+  assert.deepEqual(by("T2-12").words.map(w => w.term), ["partnership"]);         // file 중복 · 앞 문제에서 이미
+  assert.deepEqual(by("T2-11").cards.map(c => c.front), ["C corporation 신고 양식"]);   // S corp 카드는 이미 있음
+  assert.deepEqual(by("T2-12").cards.map(c => c.front), ["Partnership"]);        // 플래시카드 칸이 없으면 개념의 「용어 | 설명」 줄
+  assert.ok(by("T2-13").warns.length === 0 && by("T2-13").parts[0].startsWith("지문·보기 4개 · 정답 D"));
+  assert.equal(keep.counts.new, 3); assert.equal(keep.counts.error, 1);
+  const upd = C.planRegistration(s, es, { subj: "TCP", curSec: "TCP2", sameMode: "update" });
+  assert.equal(upd.items.find(i => i.qid === "T2-1").status, "update");
+  // 같은 내용 다시 → 변경 없음
+  const again = C.planRegistration(s, C.parseStudyText("T2-1\nQ1?\nA. a\nB. b\nC. c\nD. d\n정답: C"), { subj: "TCP", curSec: "TCP2" });
+  assert.equal(again.items[0].status, "same");
+});
+
+test("등록 넣기: 문제는 추가만 · 수정 고르면 그 번호만 · 회독·풀이 기록 그대로 · 다시 넣어도 중복 없음", () => {
+  const s = regStore(), before = JSON.stringify({ a: s.attempts, r: s.retry, rounds: s.rounds });
+  const es = C.parseStudyText(uni() + "\n\nT2-1\nQ1 고침?\nA. a\nB. b\nC. c\nD. d\n정답: B");
+  const plan = C.planRegistration(s, es, { subj: "TCP", curSec: "TCP2", sameMode: "update", cardUnit: 1 });
+  const d = C.applyRegistration(s, plan, { subj: "TCP", cardUnit: 1 });
+  assert.deepEqual([d.new, d.update, d.words, d.cards], [3, 1, 2, 2]);
+  const qs = s.packs.TCP2.questions.map(q => q.number);
+  assert.deepEqual(qs, ["T2-1", "T2-2", "T2-3", "T2-11", "T2-12", "T2-13"]);
+  assert.equal(s.packs.TCP2.questions[0].answer, "B"); assert.equal(s.packs.TCP2.questions[0].question, "Q1 고침?");
+  assert.equal(s.packs.TCP2.questions[3].id, "MCQ-04752");
+  assert.equal(JSON.stringify({ a: s.attempts, r: s.retry, rounds: s.rounds }), before);
+  assert.equal(s.interp["T2-11"].words, "file | (서류를) 제출하다\nannual | 연간의");
+  assert.equal(s.intent["T2-12"], "통과 과세 이해");
+  assert.equal(s.wordbook.TCP2.find(w => w.term === "annual").q, "T2-11");
+  assert.equal(s.cards.TCP2.find(c => c.front === "Partnership").q, "T2-12");
+  // 같은 걸 또 넣으면 → 전부 변경 없음 · 단어·카드 0
+  const p2 = C.planRegistration(s, C.parseStudyText(uni()), { subj: "TCP", curSec: "TCP2", cardUnit: 1 });
+  assert.deepEqual(p2.items.map(i => i.status), ["same", "same", "same"]);
+  assert.deepEqual([p2.counts.words, p2.counts.cards], [0, 0]);
+  // 빈 칸만 채움 → 이미 쓴 개념은 그대로 / 덮어쓰기 → 바뀜
+  s.explain["T2-13"] = "내가 쓴 개념";
+  const p3 = C.planRegistration(s, C.parseStudyText("T2-13\n개념: GPT 개념"), { subj: "TCP", curSec: "TCP2" });
+  C.applyRegistration(s, p3, {}); assert.equal(s.explain["T2-13"], "내가 쓴 개념");
+  C.applyRegistration(s, p3, { noteMode: "over" }); assert.equal(s.explain["T2-13"], "GPT 개념");
+});
+
+test("문제 등록: JSON 붙여넣기 · 새 섹션 만들기 · 숫자만 번호 · 정답 없으면 검토 필요", () => {
+  const s = regStore();
+  const j = C.jsonEntries(JSON.stringify([{ number: "A1-1", id: "MCQ-9", question: "AUD q", options: { A: "a", B: "b", C: "c", D: "d" }, answer: "a" }, { number: "A1-1", question: "dup", options: { A: 1, B: 2 } }]));
+  const plan = C.planRegistration(s, j.entries, { subj: "TCP", curSec: "TCP2", useNotes: false });
+  assert.deepEqual(plan.items.map(i => i.status), ["new", "error"]); assert.equal(plan.items[0].sec, "AUD1");   // 같은 번호 두 번 → 뒤의 것 뺌
+  C.applyRegistration(s, plan, { subj: "TCP" });
+  assert.equal(s.packs.AUD1.subject, "AUD"); assert.equal(s.packs.AUD1.questions[0].answer, "A");
+  const num = C.planRegistration(s, C.parseStudyText("5\n지문\nA. a\nB. b\nC. c\nD. d"), { subj: "TCP", curSec: "TCP2" });
+  assert.equal(num.items[0].qid, "T2-5"); assert.equal(num.items[0].raw.status, "REVIEW_REQUIRED");
+  assert.ok(num.items[0].warns.some(w => w.includes("검토 필요")));
+  assert.ok(C.looksLikeJSON(" [ {") && !C.looksLikeJSON("T2-1"));
+});

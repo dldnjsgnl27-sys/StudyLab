@@ -17,12 +17,13 @@
 |---|---|
 | `web/index.html` · `web/style.css` | 화면 틀 · E-chon과 같은 색·글꼴 |
 | `web/app.js` | 맨 위 탭(미국회계사·세무사 2차) · 과목 탭(TCP·REG·AUD·FAR) · 백업 받기 / 복원(합치기·통째로 바꾸기) · 오른쪽 위 ☁ 로그인·동기화 상태(로그인 창, 창으로 돌아오면 서버 확인·떠나면 바로 올림) |
-| `web/mcq-page.js` | 과목 화면 — 왼쪽 섹션 목록(진도) · MCQ(회독·오답만·즐겨찾기 · 해석/개념/출제의도 — 저장된 칸은 버튼에 초록 점 · 개념의 「용어 | 설명」 줄 → 「🃏 개념 카드로」(단원 고르기, 문제번호 연결)) · TBS(과목별) · 이론정리(섹션×단원 1~6: 📝 이론 노트 / 🃏 개념 카드 — 추가·여러 개 붙여넣기·「이론 노트에서 만들기」(후보 미리보기에서 골라 만듦)·단원/섹션 전체·모르는 카드만) · 영어단어장(섹션별/과목 전체 · 직접 추가·붙여넣기 · 뜻 가리기 · 외울/외운 단어 · 나온 문제로 가기 · 카드로 외우기 영→뜻/뜻→영) · 통계 · 문제 데이터 올리기(JSON·Word) · 「📋 해석·개념 가져오기」 = GPT 정리 붙여넣기 한 번 → 해석·개념·출제의도 + 암기단어 → 영어단어장 + 개념 「용어 | 설명」 줄 → 개념 카드(겹치면 건너뜀) — GPT 명령문은 `GPT_업로드_명령.md` |
+| `web/mcq-page.js` | 과목 화면 — 왼쪽 섹션 목록(진도) · MCQ(회독·오답만·즐겨찾기 · 해석/개념/출제의도 — 저장된 칸은 버튼에 초록 점 · 개념의 「용어 | 설명」 줄 → 「🃏 개념 카드로」(단원 고르기, 문제번호 연결)) · TBS(과목별) · 이론정리(섹션×단원 1~6: 📝 이론 노트 / 🃏 개념 카드 — 추가·여러 개 붙여넣기·「이론 노트에서 만들기」(후보 미리보기에서 골라 만듦)·단원/섹션 전체·모르는 카드만) · 영어단어장(섹션별/과목 전체 · 직접 추가·붙여넣기 · 뜻 가리기 · 외울/외운 단어 · 나온 문제로 가기 · 카드로 외우기 영→뜻/뜻→영) · 통계 · **「＋ 문제 등록」**(붙여넣기만으로 됨 — 글·JSON, 파일(JSON·Word·텍스트)은 선택 · 섹션 지정 · 같은 번호 「기존 유지 / 새 내용으로 수정」) · **「📋 학습자료 통합 등록」**(ChatGPT 정리 붙여넣기 한 번 → 문제 원문·정답(새 번호면 문제로 등록)·전체해석·직독직해·암기단어→영어단어장·개념·출제의도·플래시카드→개념 카드(없으면 개념의 「용어 | 설명」 줄) · 미리보기 표(새 문제/수정/기존 유지/변경 없음/자료 추가/오류)·오류는 빼고 등록) · TBS 「📋 TBS 붙여넣기」 — GPT 명령문은 `GPT_업로드_명령.md` (2026-12-14) |
 | `web/flash.js` | 카드 공부 화면 (영어단어장·개념 카드 공용) — 카드 누르기/Space 뒤집기 · → 알아요 · ← 모름(이번 공부 끝에 다시) · 끝나면 「다시 본 카드만 한 번 더」. 탭·섹션을 바꾸면 끝남 |
-| `web/mcq-core.js` | 규칙(화면 없음) — 문제 읽기·Word(.docx) 읽기·성적·옛 백업 옮기기(`migrate`)·합치기(`mergeStores`)·TBS 채점 · 카드 붙여넣기 형식(`parseCards`) · 이론 노트 → 카드 후보(`cardsFromTheory`: 「용어: 설명」 줄 · 「## 제목」+내용 · Q/A) |
+| `web/mcq-core.js` | 규칙(화면 없음) — 붙여넣기 등록 `parseStudyText`(글) · `jsonEntries`(JSON) → `planRegistration`(미리보기·검사: 문제는 추가만, 같은 번호는 고른 대로, 단어·카드 중복 빼기) → `applyRegistration`(회독·풀이 기록 안 건드림) · 문제 읽기·Word(.docx) 읽기·성적·옛 백업 옮기기(`migrate`)·합치기(`mergeStores`)·TBS 채점 · 카드 붙여넣기 형식(`parseCards`) · 이론 노트 → 카드 후보(`cardsFromTheory`: 「용어: 설명」 줄 · 「## 제목」+내용 · Q/A) |
 | `web/store.js` | 저장 — 이 브라우저 localStorage `studylab_store_v1`에 먼저, 저장할 때마다 `hooks.afterSave` → sync.js |
 | `web/sync.js` | 기기 사이 동기화 (Supabase 표 `study_state`, 한 사람당 `main`(기록) · `data`(문제·TBS — 바뀔 때만) 두 줄) — 1.5초 뒤 올림 · `rev`로 겹침 확인: 서버가 그대로면 올림 / 바뀌었고 이 기기에 안 올린 변경이 없으면 받음(지운 것도 따라감) / 둘 다 바뀌면 `mergeStores`로 합침 · 이 기기·계정 첫 로그인은 합치기(전 기록 `studylab_store_v1_before_sync`에 보관) · 시험 `tests/sync.test.mjs`(가짜 서버로 두 기기) |
 | `web/config.js` | Supabase 주소·**publishable 키만** (비면 동기화 안 보임, 이 기기에만 저장) |
+| `supabase/002_grants.sql` | 「permission denied for table study_state」 고치기 — 2026-05-30 이후 만든 Supabase 프로젝트는 표에 GRANT가 따로 필요(RLS만으론 안 됨) · authenticated에만 select·insert·update(이력은 select) · anon 없음 · 정책은 로그인한 본인 줄만 |
 | `supabase/001_study_state.sql` | 동기화 표 + 본인만(RLS) + 이력 보관 `study_state_history`(10분마다 한 벌, main 60·data 10) — StudyLab 전용 새 프로젝트 SQL Editor에서 Run |
 | `web/ui.js` | 알림·확인창·모달 |
 | `web/demo-data.js` | 주소 끝 `?demo=1` → 샘플 문제로 화면만 (저장 안 함) |
@@ -43,6 +44,7 @@
 3. 섹션은 **숨기기만** (문제·기록 안 지움). 지우는 기능을 새로 만들면 확인창 필수.
 4. 저장 모양을 바꾸면 `migrate()`가 옛 모양도 받게 하고 시험(`tests/core.test.mjs`) 추가. 옛 「MCQ Lab」 백업(version 1)은 계속 복원돼야 함.
 5. 불러오기 실패 시 원본 보관 / 보관 못 하면 저장 멈춤 (`store.js`) — 이 장치를 빼지 않기.
+   등록(붙여넣기)은 문제를 **추가만** — 같은 번호는 사용자가 「새 내용으로 수정」을 고를 때만 바꿈. 시험: `tests/core.test.mjs` 「등록」들 · 샘플 `tests/fixtures/unified-sample.txt`.
 6. Supabase를 붙일 때: **E-chon과 다른 새 프로젝트**. secret/service_role 키는 절대 코드에 넣지 않기 (publishable 키만, 자료 보호는 RLS).
 7. 아직 동작 안 하는 버튼은 `disabled` + title 안내 (모양만 있는 버튼 금지).
 8. 교재 문제 데이터(JSON·Word)는 저장소에 올리지 않음 — 사이트에서 「＋ 문제 데이터 올리기」로.
@@ -51,6 +53,6 @@
 ## 다음 할 일
 - [x] 동기화 코드 (2026-12-14) — `sync.js` · `supabase/001_study_state.sql`
 - [x] StudyLab 전용 Supabase 프로젝트 `emuhlipxlroknmshxjqs`(서울, Free) · 로그인 계정 1개(대시보드에서 만듦) · `config.js`에 URL·publishable 키 (2026-12-14)
-- [ ] 사용자 확인: SQL 실행 여부 · PC 먼저 로그인 → 휴대폰 로그인 · Authentication 「Allow new users to sign up」 끄기 권장
+- [ ] 사용자: `supabase/002_grants.sql` 실행 (2026-12-14 「permission denied for table study_state」 — 사이트는 「⚠ Supabase 권한 필요」로 보여 주고 이 기기에만 저장, 30초~5분마다 다시 시도) → PC 먼저 로그인 → 휴대폰 · 「Allow new users to sign up」 끄기 권장
 - [ ] 세무사 2차 과목 탭 (과목 구성 받으면)
 - [ ] REG·AUD·FAR 문제 데이터 (같은 화면 그대로 씀)

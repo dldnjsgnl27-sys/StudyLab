@@ -168,11 +168,11 @@ export function parseWords(text) {
 
 /* ───────── 해석·해설 일괄 가져오기 ───────── */
 // 문제 머리줄: T2-1 · A1-1 · [A1-37] · 1 · 1. · 1번 · #1 · Q1 · 문제 1 · 「T2-1. MCQ-04752」
-const QH = /^\s*\[?\s*(?:([A-Za-z]{1,4}\s*\d{0,2})\s*-\s*|(?:Q|문제|#)\s*)?(\d{1,3})\s*\]?\s*[.:)번]?\s*(?:MCQ-\S+)?\s*$/i;
+const QH = /^\s*\[?\s*(?:([A-Za-z]{1,4}\s*\d{0,2})\s*-\s*|(?:Q|문제|#)\s*)?(\d{1,3})\s*\]?\s*[.:)번]?\s*(MCQ-\S+)?\s*$/i;
 export function isQHeader(line) {
   const m = String(line || "").match(QH); if (!m) return null;
   const pre = m[1] ? m[1].replace(/\s+/g, "").toUpperCase() : "";
-  return { pre, n: Number(m[2]), qid: pre ? pre + "-" + Number(m[2]) : "" };
+  return { pre, n: Number(m[2]), qid: pre ? pre + "-" + Number(m[2]) : "", mcq: m[3] ? m[3].toUpperCase() : "" };
 }
 const BULK_SECS = [
   { re: /^\s*(?:전체\s*해석|해석)\s*(?:[:：]\s*([\s\S]*))?$/, key: "full" },
@@ -550,4 +550,203 @@ export function cardLines(text) {
     if (front && !out.some(c => sameText(c.front, front))) out.push({ front, back });
   }
   return out;
+}
+
+
+/* ═════════ 붙여넣기 등록 (문제 등록 · 학습자료 통합 등록) ═════════
+   한 칸에 붙여넣은 글(또는 JSON)을 문제번호마다 나눠서:
+     문제 원문(번호 · MCQ ID · 지문 · 보기 A~E · 정답) + 전체해석 · 직독직해 · 암기단어 · 개념 · 출제의도 · 플래시카드
+   planRegistration 으로 미리보기(새 문제 / 같은 번호 유지·수정 / 변경 없음 / 오류 · 중복 단어·카드) → applyRegistration 으로 넣기
+   회독·풀이 기록(attempts·retry)은 건드리지 않음 · 문제는 추가만 (같은 번호는 「수정」을 고를 때만 바꿈) */
+const STUDY_SECS = [
+  { re: /^\s*(?:문제\s*원문|원문|문제|지문|question|stem)\s*(?:[:：]\s*([\s\S]*))?$/i, key: "stem" },
+  { re: /^\s*(?:보기|선택지|options?|choices?)\s*(?:[:：]\s*([\s\S]*))?$/i, key: "choices" },
+  { re: /^\s*(?:플래시\s*카드|플래쉬\s*카드|개념\s*카드|flash\s*cards?|카드)\s*(?:[:：]\s*([\s\S]*))?$/i, key: "cards" },
+  ...BULK_SECS,
+];
+const NOTE_KEYS = ["full", "literal", "words", "explain", "intent", "cards"];
+const ANS_ANY = /^\s*(?:정답|답|answer|correct\s*answer|ans)\s*[:：]?\s*\(?([A-Ea-e])\)?(?=$|[\s.,)\]:：])/i;
+const ANS_NOTE = /^\s*정답\s*[:：]\s*\(?([A-Ea-e])\)?(?=$|[\s.,)\]:：])/;
+const CHOICE = /^\s*\(?([A-Ea-e])\s*[.)．]\s*(.+)$/;
+const SRC = /^\s*(?:출처|source)\s*[:：]\s*(.+)$/i;
+const HEAD_INLINE = /^\s*\[?([A-Za-z]{1,4}\s*\d{0,2}\s*-\s*\d{1,3})\]?\s*[.):]\s+(?:(MCQ-\S+)\s+)?(.{12,})$/i;   // 「T2-11. Which …」 한 줄
+
+export function parseStudyText(text) {
+  const map = new Map(); let cur = null, mode = null;
+  const open = h => {
+    const key = h.qid ? "q:" + normQid(h.qid) : "n:" + h.n;
+    if (map.has(key)) { cur = map.get(key); cur.dup = true; }
+    else { cur = { key, qid: h.qid ? normQid(h.qid) : "", pre: h.pre || "", n: h.n, mcqId: "", pre0: [], stemLines: [], options: {}, answer: "", source: "", f: {}, last: null, dup: false }; map.set(key, cur); }
+    if (h.mcq) cur.mcqId = h.mcq; mode = null;
+  };
+  const push = (k, v) => { cur.f[k] = (cur.f[k] != null ? cur.f[k] + "\n" : "") + v; };
+  for (const raw0 of String(text || "").replace(/\r/g, "").split("\n")) {
+    if (/^\s*```/.test(raw0)) continue;                                              // 코드 블록 표시
+    const raw = raw0.replace(/\*\*/g, "").replace(/^\s*#{1,6}\s+/, ""), t = raw.trim();   // GPT 굵은 글씨·제목 표시
+    const h = isQHeader(raw);
+    if (h) { open(h); continue; }
+    let m;
+    if ((m = raw.match(HEAD_INLINE)) && !CHOICE.test(raw)) { const hh = isQHeader(m[1]); if (hh) { open(Object.assign(hh, { mcq: m[2] ? m[2].toUpperCase() : "" })); cur.stemLines.push(m[3].trim()); mode = "stem"; continue; } }
+    if (!cur) continue;
+    if ((m = raw.match(SRC))) { cur.source = m[1].trim(); continue; }
+    let hit = false;
+    for (const sct of STUDY_SECS) if ((m = raw.match(sct.re))) {
+      mode = sct.key; hit = true;
+      if (m[1] && m[1].trim()) { if (mode === "stem") cur.stemLines.push(m[1].trim()); else if (mode !== "choices") push(mode, m[1].trim()); }
+      break;
+    }
+    if (hit) continue;
+    const qmode = mode === null || mode === "stem" || mode === "choices";
+    if ((m = t.match(qmode ? ANS_ANY : ANS_NOTE))) { cur.answer = m[1].toUpperCase(); if (qmode) mode = "after"; continue; }
+    if (qmode && (m = raw.match(CHOICE))) { const L = m[1].toUpperCase(); cur.options[L] = m[2].trim(); cur.last = L; mode = "choices"; continue; }
+    if (!t) { if (mode && NOTE_KEYS.includes(mode) && cur.f[mode]) push(mode, ""); else if (mode === "stem" && cur.stemLines.length) cur.stemLines.push(""); continue; }
+    if (mode === null) { cur.pre0.push(t); continue; }                            // 나중에: 보기가 있으면 지문, 없으면 개념
+    if (mode === "stem") { cur.stemLines.push(t); continue; }
+    if (mode === "choices") { if (cur.last) cur.options[cur.last] += " " + t; continue; }
+    if (mode === "after") { push("explain", raw); continue; }                       // 정답 뒤 소제목 없는 글 → 개념
+    push(mode, raw);
+  }
+  return [...map.values()].map(e => {
+    const hasOpt = Object.keys(e.options).length > 0;
+    const stem = (hasOpt || e.stemLines.length ? [...e.pre0, ...e.stemLines] : e.stemLines).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    const f = {}; for (const k in e.f) { const v = e.f[k].replace(/\n{3,}/g, "\n\n").trim(); if (v) f[k] = v; }
+    if (!hasOpt && !e.stemLines.length && e.pre0.length) f.explain = [e.pre0.join("\n"), f.explain].filter(Boolean).join("\n");   // 예전 형식: 번호 아래 소제목 없는 글 = 개념
+    return { key: e.key, qid: e.qid, pre: e.pre, n: e.n, mcqId: e.mcqId, stem, options: e.options, answer: e.answer, source: e.source, f, dup: e.dup,
+      hasQ: !!(stem || hasOpt || e.answer) };
+  });
+}
+// JSON 문제 데이터 → 같은 모양 (형식 A 배열 · 형식 B { section, label, chapters, questions })
+export function jsonEntries(text) {
+  const { pack, problems } = parseDataJSON(text);
+  const entries = pack.questions.filter(q => q && typeof q === "object").map(q => {
+    const num = String(q.number || q.qid || ""), h = isQHeader(num);
+    const opt = q.options || q.choices || {}, options = {};
+    for (const L of ["A", "B", "C", "D", "E"]) if (opt[L] != null && String(opt[L]).trim()) options[L] = String(opt[L]).trim();
+    return { key: "q:" + normQid(num), qid: normQid(num), pre: h ? h.pre : "", n: h ? h.n : 0, mcqId: String(q.id || q.code || ""), source: q.source || "",
+      stem: String(q.question != null ? q.question : (q.stem || "")).trim(), options, answer: String(q.answer || "").trim().toUpperCase(),
+      status: q.status === "REVIEW_REQUIRED" ? "REVIEW_REQUIRED" : "", chapter: q.chapter, f: {}, dup: false, hasQ: true };
+  });
+  return { entries, meta: { section: pack.section || "", label: pack.label || "", chapters: pack.chapters || null }, problems };
+}
+export function looksLikeJSON(text) { return /^\s*[[{]/.test(String(text || "")); }
+
+const SEC_PRE = { TCP: "T", REG: "R", AUD: "A", FAR: "F" };
+const sameQ = (raw, e) => String(raw.question != null ? raw.question : raw.stem || "").trim() === e.stem
+  && ["A", "B", "C", "D", "E"].every(L => String(((raw.options || raw.choices || {})[L]) || "").trim() === String(e.options[L] || "").trim())
+  && String(raw.answer || "").trim().toUpperCase() === e.answer;
+
+// o: { subj, curSec, secOverride, sameMode: keep|update, noteMode: fill|over, useNotes, words, cards, conceptCards, cardUnit, meta }
+export function planRegistration(store, entries, o) {
+  const opt = Object.assign({ sameMode: "keep", noteMode: "fill", useNotes: true, words: true, cards: true, conceptCards: true, cardUnit: 1 }, o || {});
+  const index = new Map();                                                           // 문제번호 → { sec, raw }
+  for (const sec in store.packs) for (const raw of (store.packs[sec].questions || [])) if (raw && (raw.number || raw.qid)) index.set(normQid(raw.number || raw.qid), { sec, raw });
+  const seenW = {}, seenC = {}, items = [], batch = new Set();
+  const wordSet = sec => seenW[sec] || (seenW[sec] = new Set((store.wordbook[sec] || []).map(w => String(w.term || "").toLowerCase())));
+  const cardSet = sec => seenC[sec] || (seenC[sec] = new Set((store.cards[sec] || []).filter(c => c.unit === opt.cardUnit).map(c => String(c.front || "").trim().replace(/\s+/g, " ").toLowerCase())));
+  const curPre = () => {
+    const raws = (store.packs[opt.curSec] && store.packs[opt.curSec].questions) || [];
+    const m = raws.map(r => String(r.number || r.qid || "").match(/^([A-Za-z]+\d*)-/)).find(Boolean);
+    if (m) return m[1].toUpperCase();
+    const s = String(opt.curSec || "").match(/^(TCP|REG|AUD|FAR)(\d{1,2})$/); return s ? SEC_PRE[s[1]] + s[2] : "";
+  };
+  for (const e of entries) {
+    const it = { key: e.key, qid: e.qid, sec: "", status: "", errors: [], warns: [], parts: [], words: [], cards: [], raw: null, notes: null };
+    if (e.dup) it.warns.push("같은 번호가 두 번 나와서 하나로 합쳤어요");
+    // 1) 어느 문제인지
+    let found = e.qid ? index.get(e.qid) : null;
+    if (!e.qid) {
+      const byN = Object.values((store.packs[opt.curSec] || {}).questions || []).find(r => { const h = isQHeader(String(r.number || r.qid || "")); return h && h.n === e.n; });
+      if (byN) { found = { sec: opt.curSec, raw: byN }; it.qid = normQid(byN.number || byN.qid); }
+      else { const p = curPre(); if (p) it.qid = p + "-" + e.n; else it.errors.push("번호만 있어요 — 「T2-11」처럼 번호 전체로 써 주세요"); }
+    }
+    if (!it.qid) it.qid = String(e.n);
+    if (batch.has(it.qid)) { it.errors.push("같은 번호가 이 붙여넣기 안에 또 있어요 — 앞의 것만 넣어요"); it.status = "error"; items.push(it); continue; }
+    batch.add(it.qid);
+    if (found) it.sec = found.sec;
+    else {
+      it.sec = opt.secOverride ? String(opt.secOverride).trim().toUpperCase().replace(/\s+/g, "") : (!e.qid && opt.curSec) ? opt.curSec : deriveSectionId([{ number: it.qid }], (opt.meta && opt.meta.section) || "", opt.subj);
+      if (!subjectFromId(it.sec) && !(store.packs[it.sec] && store.packs[it.sec].subject)) it.warns.push(`섹션 이름을 알아보지 못해 「${it.sec}」(${opt.subj})로 넣어요`);
+    }
+    // 2) 문제 원문
+    const hasOpt = Object.keys(e.options).length;
+    if (e.hasQ) {
+      const raw = { number: it.qid, id: e.mcqId || (found && found.raw.id) || "", source: e.source || (found && found.raw.source) || "", question: e.stem, options: Object.assign({}, e.options), answer: e.answer };
+      if (e.answer && !e.options[e.answer] && hasOpt) it.warns.push(`정답 ${e.answer}가 보기에 없어요`);
+      if (found) {
+        if (sameQ(found.raw, e)) it.status = "same";
+        else if (!e.stem || hasOpt < 2) { it.status = "keep"; it.warns.push("문제 원문이 덜 들어와서 기존 문제를 그대로 둬요"); }
+        else if (opt.sameMode === "update") { it.status = "update"; raw.status = e.answer ? "OK" : "REVIEW_REQUIRED"; it.raw = raw; }
+        else { it.status = "keep"; it.warns.push("이미 있는 번호예요 — 기존 문제를 그대로 둬요 (바꾸려면 「새 내용으로 수정」)"); }
+      } else {
+        if (!hasOpt) it.errors.push("보기(A~D)가 없어요");
+        else if (hasOpt < 4) it.warns.push(`보기가 ${hasOpt}개예요`);
+        if (!e.stem) it.warns.push("지문이 비어 있어요");
+        if (!e.answer) it.warns.push("정답이 없어서 「검토 필요」로 넣어요 (출제에서 빠짐)");
+        raw.status = e.status || (e.answer ? "OK" : "REVIEW_REQUIRED");
+        if (e.chapter != null) raw.chapter = e.chapter;
+        if (!it.errors.length) { it.status = "new"; it.raw = raw; }
+      }
+      if (it.raw || it.status === "same") it.parts.push(`지문·보기 ${hasOpt}개${e.answer ? " · 정답 " + e.answer : ""}`);
+    } else if (found) it.status = "notes";
+    else it.errors.push("이 번호 문제가 없어요 — 문제 원문(지문·보기·정답)을 같이 넣거나 먼저 「문제 등록」을 하세요");
+    // 3) 해석·개념·출제의도 · 단어 · 카드
+    if (opt.useNotes && !it.errors.length) {
+      const f = e.f, n = { full: f.full, literal: f.literal, words: f.words, explain: f.explain, intent: f.intent };
+      it.notes = n;
+      if (f.full) it.parts.push("전체해석"); if (f.literal) it.parts.push("직독직해"); if (f.explain) it.parts.push("개념"); if (f.intent) it.parts.push("출제의도");
+      if (opt.words && f.words) {
+        const ws = wordSet(it.sec); let dup = 0;
+        for (const w of parseWords(f.words)) { const k = w.term.toLowerCase(); if (ws.has(k)) { dup++; continue; } ws.add(k); it.words.push(Object.assign({ q: it.qid }, w)); }
+        it.parts.push(`단어 ${it.words.length}${dup ? ` (중복 ${dup} 뺌)` : ""}`);
+      }
+      const src = f.cards ? parseCards(f.cards).cards : (opt.conceptCards && f.explain ? cardLines(f.explain) : []);
+      if (opt.cards && src.length) {
+        const cs = cardSet(it.sec); let dup = 0;
+        for (const c of src) { const k = c.front.trim().replace(/\s+/g, " ").toLowerCase(); if (cs.has(k)) { dup++; continue; } cs.add(k); it.cards.push(Object.assign({ q: it.qid }, c)); }
+        it.parts.push(`카드 ${it.cards.length}${dup ? ` (중복 ${dup} 뺌)` : ""}`);
+      }
+      if (!e.hasQ && !it.parts.length) it.warns.push("넣을 내용이 없어요");
+    }
+    if (it.errors.length) it.status = "error";
+    items.push(it);
+  }
+  const cnt = k => items.filter(i => i.status === k).length;
+  const counts = { new: cnt("new"), update: cnt("update"), keep: cnt("keep"), same: cnt("same"), notes: cnt("notes"), error: cnt("error"),
+    words: items.reduce((t, i) => t + i.words.length, 0), cards: items.reduce((t, i) => t + i.cards.length, 0) };
+  counts.usable = items.filter(i => i.status !== "error" && (i.raw || i.words.length || i.cards.length || (i.notes && Object.values(i.notes).some(Boolean)))).length;
+  return { items, counts };
+}
+
+// 미리보기 그대로 넣기 — 문제는 추가/고르면 수정, 해석·개념·출제의도는 빈 칸만(또는 덮어쓰기), 단어·카드는 겹치면 건너뜀
+export function applyRegistration(store, plan, o) {
+  const opt = Object.assign({ noteMode: "fill", cardUnit: 1, subj: "TCP", meta: null }, o || {});
+  const done = { new: 0, update: 0, notes: 0, words: 0, cards: 0, secs: [] };
+  const at = Date.now();
+  for (const it of plan.items) {
+    if (it.status === "error") continue;
+    if (it.raw && it.status === "new") {
+      let pack = store.packs[it.sec];
+      if (!pack) {
+        pack = store.packs[it.sec] = { label: (SECTION_META[it.sec] && SECTION_META[it.sec].label) || (opt.meta && opt.meta.label) || it.sec, subject: subjectFromId(it.sec) || opt.subj, questions: [] };
+        if (opt.meta && opt.meta.chapters && opt.meta.chapters.length) pack.chapters = opt.meta.chapters;
+      }
+      pack.questions.push(it.raw); done.new++;
+      store.hiddenSections = (store.hiddenSections || []).filter(x => x !== it.sec);
+      if (!done.secs.includes(it.sec)) done.secs.push(it.sec);
+    } else if (it.raw && it.status === "update") {
+      const arr = store.packs[it.sec].questions, i = arr.findIndex(r => normQid(r.number || r.qid) === it.qid);
+      if (i >= 0) { arr[i] = Object.assign({}, arr[i], it.raw, { options: it.raw.options }); delete arr[i].choices; delete arr[i].stem; done.update++; }
+    }
+    if (it.notes) {
+      const id = it.qid, n = it.notes, over = opt.noteMode === "over"; let touched = false;
+      const ip = Object.assign({ full: "", literal: "", words: "" }, store.interp[id] || {});
+      for (const k of ["full", "literal", "words"]) if (n[k] && (over || !ip[k])) { ip[k] = n[k]; touched = true; }
+      if (touched) store.interp[id] = ip;
+      for (const k of ["explain", "intent"]) if (n[k] && (over || !store[k][id])) { store[k][id] = n[k]; touched = true; }
+      if (touched) done.notes++;
+    }
+    if (it.words.length) { const list = store.wordbook[it.sec] || (store.wordbook[it.sec] = []); for (const w of it.words) { if (list.some(x => String(x.term).toLowerCase() === w.term.toLowerCase())) continue; list.push({ id: newId("w"), term: w.term, meaning: w.mean || "", done: false, at, q: w.q }); done.words++; } }
+    if (it.cards.length) { const list = store.cards[it.sec] || (store.cards[it.sec] = []); for (const c of it.cards) { if (list.some(x => x.unit === opt.cardUnit && sameText(x.front, c.front))) continue; list.push({ id: newId("c"), unit: opt.cardUnit, front: c.front, back: c.back || "", known: false, seen: 0, at, q: c.q }); done.cards++; } }
+  }
+  return done;
 }

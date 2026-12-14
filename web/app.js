@@ -129,7 +129,8 @@ function paintSync() {
     el.innerHTML = `<button type="button" class="btn sm" id="btnLogin" title="로그인하면 PC·휴대폰에서 같은 기록을 이어서 써요">☁ 로그인</button>`;
     $("btnLogin").onclick = openLogin; return;
   }
-  const L = { ok: ["ok", "☁ 동기화됨" + (syncSt.at ? " " + hhmm(syncSt.at) : "")], pending: ["gray", "☁ 저장 대기"], saving: ["gray", "☁ 맞추는 중…"], offline: ["err", "⚠ 서버 연결 안 됨"] }[syncSt.s] || ["gray", "☁"];
+  const L = { ok: ["ok", "☁ 동기화됨" + (syncSt.at ? " " + hhmm(syncSt.at) : "")], pending: ["gray", "☁ 저장 대기"], saving: ["gray", "☁ 맞추는 중…"],
+    offline: ["err", /권한 설정/.test(syncSt.info || "") ? "⚠ Supabase 권한 필요" : /표가 없어요/.test(syncSt.info || "") ? "⚠ Supabase 표 없음" : "⚠ 서버 연결 안 됨"] }[syncSt.s] || ["gray", "☁"];
   const tip = syncSt.s === "offline"
     ? `이 기기에는 그대로 저장되고 있어요. 연결되면 자동으로 올려요.\n(${syncSt.info || ""})\nSupabase 무료 프로젝트는 1주일 안 쓰면 잠들어요 — 대시보드에서 다시 켜면 돼요`
     : `${u.email || ""} — PC·휴대폰 같은 기록`;
@@ -175,8 +176,9 @@ async function startSync() {
     saveLocal: () => save(),
     keepCopy: () => { try { localStorage.setItem(STORE_KEY + "_before_sync", JSON.stringify(S.store)); } catch (e) { /* 공간 부족 */ } },
     onStatus: (s, info) => {
-      if (s === "offline" && /does not exist|schema cache|PGRST20\d|relation/i.test(info || "")) info = "Supabase에 표가 없어요 — SQL Editor에서 supabase/001_study_state.sql을 실행해 주세요";
-      if (s === "offline" && info !== syncSt.info) toast(/표가 없어요/.test(info) ? info : "서버에 못 올렸어요 — 이 기기에는 저장돼요. 연결되면 자동으로 올려요");
+      if (s === "offline" && /permission denied/i.test(info || "")) info = "Supabase 권한 설정이 필요해요 — SQL Editor에서 supabase/002_grants.sql을 실행해 주세요 (이 기기 기록은 그대로 있어요)";
+      else if (s === "offline" && /does not exist|schema cache|PGRST20\d|relation/i.test(info || "")) info = "Supabase에 표가 없어요 — SQL Editor에서 supabase/001_study_state.sql을 실행해 주세요";
+      if (s === "offline" && info !== syncSt.info) toast(/권한 설정|표가 없어요/.test(info) ? info : "서버에 못 올렸어요 — 이 기기에는 저장돼요. 연결되면 자동으로 올려요");
       syncSt = { s, info, at: s === "ok" ? info : syncSt.at }; paintSync();
     },
     onRemote: reason => {
