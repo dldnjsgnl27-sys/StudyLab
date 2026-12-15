@@ -274,3 +274,67 @@ tr.g-ok td { background: var(--green-bg); } tr.g-bad td { background: var(--err-
 .sum-table td { font-size: calc(14px * var(--fs)); white-space: nowrap; }
 .sum-table .qlink { font-weight: 700; color: var(--blue); }
 @media (max-width: 700px) { .qw .term { min-width: 90px; } .sum-top { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .sum-box { padding: 10px 12px; } .sum-box b { font-size: 18px; } }
+
+/* ───────── 목표관리 (「StudyLab」 로고) — E-chon 홈(업무관리) 카드와 같은 값 ───────── */
+button.logo { border: none; background: none; font-family: inherit; color: var(--ink); cursor: pointer; border-radius: 8px; }
+button.logo:hover { color: var(--blue); }
+.gl-page { padding: 26px 28px 40px; display: flex; flex-direction: column; gap: 18px; }
+.gl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.gl-head h1 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.5px; }
+.gl-head .sub { font-size: 13px; }
+.gl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+.gl-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.hc { background: #FFFFFF; border: 1px solid #E6EAF0; border-radius: 14px; padding: 18px 16px 10px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.hh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 0 6px; font-size: 16px; font-weight: 700; letter-spacing: -0.2px; }
+.hh .sub { font-weight: 400; }
+.wl { display: flex; flex-direction: column; border-radius: 10px; padding: 2px 0; }
+.wt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 0 8px 4px; font-size: 12px; font-weight: 700; color: #5B6575; }
+.wrow { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px; border-radius: 8px; }
+.wrow:hover { background: #F4F6F9; }
+.wdel { opacity: 0; border: none; background: none; color: #9AA3B0; cursor: pointer; font-size: 12px; padding: 2px 4px; }
+.wrow:hover .wdel, .wdel:focus { opacity: 1; }
+.wst { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; border: none; background: transparent; cursor: pointer; font-family: inherit; padding: 3px 6px; border-radius: 6px; white-space: nowrap; }
+.wst:hover { background: #E9EDF3; }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; }
+.wadd { border: none; background: transparent; font-family: inherit; font-size: 13px; min-height: 34px; padding: 0 8px; color: #1F2733; flex: 1; min-width: 0; border-radius: 8px; }
+.wadd::placeholder { color: #A3AAB6; }
+.wadd:focus { outline: none; background: #F7F9FC; }
+.gl-t { flex: 1; min-width: 0; font-size: 14px; color: #1F2733; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
+.gl-t.done { color: #9AA3B0; text-decoration: line-through; }
+.gl-edit { flex: 1; min-width: 0; height: 30px; }
+.gl-d { flex: none; font-size: 11px; color: #5B6575; background: #F1F3F6; border-radius: 4px; padding: 1px 6px; font-variant-numeric: tabular-nums; }
+.gl-empty { padding: 6px 8px; font-size: 13px; color: #A3AAB6; }
+.gl-add { display: flex; align-items: center; gap: 6px; }
+.gl-qbtn { font-size: 12px; color: #5B6575; padding: 4px 8px; border-radius: 6px; white-space: nowrap; }
+.gl-qbtn:hover, .gl-qbtn.on { background: #EEF3FC; color: var(--blue); }
+.gl-quota { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 8px 6px; font-size: 13px; color: #5B6575; }
+.gl-quota .inp { height: 30px; } .gl-quota input.inp { width: 90px; }
+.gl-qc { flex: none; display: inline-flex; flex-direction: column; align-items: flex-end; min-width: 64px; font-size: 12px; font-weight: 600; color: #8A5A00; font-variant-numeric: tabular-nums; }
+.gl-qc.ok { color: #1D4FB0; }
+.gl-qc .track { width: 64px; margin-top: 2px; } .gl-qc.ok .track .fill { background: #2F7DE1; } .gl-qc:not(.ok) .track .fill { background: #E0A23A; }
+.gl-nav { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 400; color: #5B6575; }
+.gl-arw { border: none; background: none; width: 24px; height: 24px; border-radius: 6px; font-size: 16px; line-height: 1; color: #5B6575; cursor: pointer; font-family: inherit; }
+.gl-arw:hover { background: #E9EDF3; color: var(--ink); }
+.gl-per { font-variant-numeric: tabular-nums; white-space: nowrap; } .gl-per b { color: var(--blue); font-weight: 600; }
+.gl-back { font-size: 12px; color: var(--blue); margin-left: 4px; }
+.gl-fold { width: 100%; border: none; background: transparent; font-family: inherit; cursor: pointer; text-align: left; padding-top: 4px; }
+.gl-fold .arw { font-size: 10px; }
+.gl-carry { border-top: 1px solid #EEF1F5; padding-top: 8px; }
+.gl-bar { display: flex; flex-direction: column; gap: 6px; padding: 0 6px; }
+.gl-bl { display: flex; align-items: baseline; gap: 8px; font-size: 14px; }
+.gl-bl b { font-weight: 500; } .gl-bl .sub { font-size: 11px; }
+.gl-pct { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+.gl-track { height: 6px; border-radius: 3px; background: #EDF0F4; overflow: hidden; }
+.gl-track > div { height: 6px; border-radius: 3px; background: #1D5FD1; }
+.gl-left-box { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid #EEF1F5; margin: 2px 6px 6px; padding-top: 12px; }
+.gl-lh { display: flex; align-items: baseline; gap: 8px; font-size: 14px; } .gl-lh b { font-weight: 500; } .gl-lh .sub { margin-left: auto; font-size: 11px; }
+.gl-lrow { display: flex; flex-direction: column; gap: 4px; }
+.gl-ll { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
+.gl-lt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-lleft { color: #A3201A; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gl-st { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.gl-lrow .gl-track > div { background: #E0A23A; }
+.gl-lrow.done .gl-lt { color: #9AA3B0; } .gl-lok { font-size: 12px; color: #1D4FB0; white-space: nowrap; }
+.gl-lnote { font-size: 12px; } .gl-alldone { color: #1D4FB0; font-weight: 600; font-size: 13px; }
+@media (hover: none) { .wdel { opacity: .7; } }
+@media (max-width: 700px) { .gl-page { padding: 16px 12px 30px; } .gl-head h1 { font-size: 20px; } .gl-grid { grid-template-columns: minmax(0, 1fr); } }

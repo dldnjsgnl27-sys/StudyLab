@@ -1,5 +1,5 @@
 // StudyLab — 공부 사이트 틀 (E-chon과 같은 방식: 빌드 없이 web/ 폴더 그대로 · GitHub에 올리면 Vercel이 자동 배포)
-//   맨 위 탭: 미국회계사(TCP·REG·AUD·FAR) · 세무사 2차(준비 중)
+//   맨 위 탭: 미국회계사(TCP·REG·AUD·FAR) · 세무사 2차(준비 중) · 「StudyLab」 로고 = 목표관리(goals-page.js)
 //   과목 화면은 mcq-page.js · 규칙은 mcq-core.js · 저장은 store.js(이 브라우저) + sync.js(로그인하면 Supabase — PC·휴대폰 같은 기록)
 //   맨 위 오른쪽: ☁ 로그인 / 동기화 상태 (config.js에 Supabase 주소·publishable 키가 있을 때만 보임)
 //   주소 끝에 ?demo=1 을 붙이면 샘플 문제로 화면만 봄 (저장 안 함)
@@ -9,6 +9,7 @@ import { $, esc, toast, askChoice, modalOpen, closeTopModal, download, openModal
 import { createSync } from "./sync.js";
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 import { mountStudy, onKey, rebuild } from "./mcq-page.js";
+import { mountGoals } from "./goals-page.js";
 
 const TOPS = [
   { id: "cpa", label: "미국회계사", subjects: C.SUBJECTS },
@@ -18,10 +19,11 @@ const app = $("app");
 
 function render() {
   const ui = S.store.ui;
-  const top = TOPS.find(t => t.id === ui.top) || TOPS[0];
+  const home = ui.top === "home";
+  const top = home ? { id: "home", subjects: [] } : (TOPS.find(t => t.id === ui.top) || TOPS[0]);
   app.innerHTML = `
     <header class="top">
-      <div class="logo"><b>S</b>tudyLab</div>
+      <button type="button" class="logo ${home ? "on" : ""}" data-top="home" title="목표관리 — 오늘 할 일 · 주별/월별/연간 목표 · 진행도"><b>S</b>tudyLab</button>
       ${TOPS.map(t => `<div class="nav ${t.id === top.id ? "on" : ""}"><button type="button" data-top="${t.id}">${esc(t.label)}</button></div>`).join("")}
       <div class="who">
         ${S.demo ? `<span class="chip warn" title="샘플 문제로 보는 화면이에요. 고친 내용은 저장되지 않아요">시안 화면 · 저장 안 됨</span>` : ""}
@@ -43,7 +45,8 @@ function render() {
   $("btnRestore").onclick = () => $("restoreFile").click();
   $("restoreFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) restore(f); };
   paintSync();
-  if (top.subjects.length) mountStudy($("view"), { onSubject: render });
+  if (home) mountGoals($("view"));
+  else if (top.subjects.length) mountStudy($("view"), { onSubject: render });
   else $("view").innerHTML = `<div class="row"><main class="main"><div class="empty card"><b>세무사 2차</b>는 준비 중이에요.<div class="sub" style="margin-top:6px">과목 구성을 정하면 여기에 과목 탭이 생겨요.</div></div></main></div>`;
 }
 
@@ -58,7 +61,8 @@ function summary(s) {
   const tbsN = Object.values(s.tbs).reduce((t, a) => t + a.length, 0);
   const notes = Object.keys(s.interp).length + Object.keys(s.explain).length + Object.keys(s.intent).length;
   const words = Object.values(s.wordbook).reduce((t, a) => t + a.length, 0), cards = Object.values(s.cards).reduce((t, a) => t + a.length, 0);
-  return `섹션 ${Object.keys(s.packs).length}개 · 회독 ${s.rounds.length}개 · 풀이 기록 ${Object.keys(s.attempts).length}개 · 해석·해설·출제의도 ${notes}개${words ? ` · 영어단어 ${words}개` : ""}${cards ? ` · 개념 카드 ${cards}장` : ""}${tbsN ? ` · TBS ${tbsN}개` : ""}`;
+  const goals = C.countGoals(s.goals);
+  return `섹션 ${Object.keys(s.packs).length}개 · 회독 ${s.rounds.length}개 · 풀이 기록 ${Object.keys(s.attempts).length}개 · 해석·해설·출제의도 ${notes}개${words ? ` · 영어단어 ${words}개` : ""}${cards ? ` · 개념 카드 ${cards}장` : ""}${tbsN ? ` · TBS ${tbsN}개` : ""}${goals ? ` · 목표·할 일 ${goals}개` : ""}`;
 }
 async function restore(file) {
   let data;

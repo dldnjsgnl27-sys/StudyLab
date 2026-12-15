@@ -10,6 +10,11 @@
 //     theory "섹션::u1~u6" → 글 · cards 섹션 → [{ id, unit, front, back, known, seen, last, at }]  ← 개념 카드
 //     packs     섹션 → { label, subject, chapters?, questions[] }  (올린 문제 데이터)
 //     tbs       과목 → [TBS 문제]   · hiddenSections [섹션]  (목록에서만 숨김 — 문제·기록은 그대로)
+//     goals     목표관리 { day·week·month·year: { 기간: [항목] } } — 모양·규칙은 goals-core.js (2026-12-15)
+//     ui.top    cpa | ktax | home(목표관리 — 「StudyLab」 로고)
+
+import { freshGoals, normGoals, mergeGoals, countGoals } from "./goals-core.js";
+export { countGoals };
 
 export const SUBJECTS = ["TCP", "REG", "AUD", "FAR"];
 const LETTER = { T: "TCP", R: "REG", A: "AUD", F: "FAR" };
@@ -321,7 +326,7 @@ export function freshStore() {
     app: "studylab", version: 2,
     ui: { top: "cpa", subj: "TCP", tab: "mcq", filter: "all", sec: {}, round: {}, q: {} },
     rounds: [], attempts: {}, retry: {}, known: {}, fav: {}, interp: {}, explain: {}, intent: {},
-    wordbook: {}, theory: {}, cards: {}, packs: {}, tbs: {}, hiddenSections: [],
+    wordbook: {}, theory: {}, cards: {}, packs: {}, tbs: {}, hiddenSections: [], goals: freshGoals(),
   };
 }
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
@@ -360,7 +365,7 @@ export function migrate(input) {
     if (FILTERS.includes(oldUi.filter)) ui.filter = oldUi.filter;
   }
   for (const k of ["sec", "round", "q"]) ui[k] = isObj(ui[k]) ? Object.assign({}, ui[k]) : {};
-  if (!["cpa", "ktax"].includes(ui.top)) ui.top = "cpa";
+  if (!["cpa", "ktax", "home"].includes(ui.top)) ui.top = "cpa";
   if (!SUBJECTS.includes(ui.subj)) ui.subj = "TCP";
   if (!TABS.includes(ui.tab)) ui.tab = "mcq";
   if (!FILTERS.includes(ui.filter)) ui.filter = "all";
@@ -400,6 +405,7 @@ export function migrate(input) {
     }));
   }
   s.cards = cards;
+  s.goals = normGoals(src.goals);                  // 목표관리 — 예전 백업엔 없음 → 빈 목표
   s.app = "studylab"; s.version = 2;
   return s;
 }
@@ -440,13 +446,14 @@ export function mergeStores(cur, inc) {
   const hid = new Set(out.hiddenSections);
   for (const id of inc.hiddenSections) if (!cur.packs[id]) hid.add(id);   // 지금 없는 섹션의 숨김만 따라감
   out.hiddenSections = [...hid];
+  out.goals = mergeGoals(cur.goals, inc.goals);   // 목표: 같은 항목은 나중에 바꾼 쪽 (지운 표시 포함)
   return out;
 }
 
 // 이 기기에 공부 기록이 있는지 (복원·첫 로그인 때 합칠지 정함)
 export function hasData(s) {
   const n = o => Object.keys(o || {}).length, arr = o => Object.values(o || {}).some(a => Array.isArray(a) && a.length);
-  return !!(s && (n(s.packs) || (s.rounds || []).length || n(s.attempts) || n(s.interp) || n(s.explain) || n(s.intent) || arr(s.wordbook) || arr(s.cards) || n(s.theory) || arr(s.tbs)));
+  return !!(s && (n(s.packs) || (s.rounds || []).length || n(s.attempts) || n(s.interp) || n(s.explain) || n(s.intent) || arr(s.wordbook) || arr(s.cards) || n(s.theory) || arr(s.tbs) || countGoals(s.goals)));
 }
 
 // 백업 파일인지 (옛 MCQ Lab 백업 포함)
