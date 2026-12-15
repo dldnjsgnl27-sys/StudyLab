@@ -13,7 +13,7 @@ const TAB_LABEL = { summary: "총괄표", mcq: "MCQ", tbs: "TBS", theory: "이�
 const FILTER_LABEL = { all: "전체", wrong: "오답만", fav: "즐겨찾기만" };
 
 let host = null, hooks = {}, BANKS = {};
-let uiOpen = { interp: false, words: false, explain: false, intent: false };   // 해석·단어·개념·출제의도 펼침 (화면에서만)
+let uiOpen = { interp: false, words: false, explain: false };   // 해석·단어·개념 펼침 (화면에서만 · 한 번에 하나만)
 let flash = null;                                  // 카드 공부 중이면 { ctl } — 탭·섹션을 바꾸면 끝남
 let qStart = 0;                                    // 지금 문제를 연 시각 (풀이 시간)
 let tbsState = { key: "", idx: 0, ans: {}, graded: false, reveal: {} };
@@ -51,7 +51,7 @@ const attemptOf = qid => { const r = curRound(); return r ? st().attempts[r + ":
 const retryOf = qid => { const r = curRound(); return r ? st().retry[r + "::" + qid] : undefined; };
 const qById = qid => bankAll().find(q => q.qid === qid);
 const secLabel = id => { const s = sectionsOf(U().subj, { withHidden: true }).find(x => x.id === id); return s ? s.label : id; };
-const resetPanels = () => { uiOpen = { interp: false, words: false, explain: false, intent: false }; };
+const resetPanels = () => { uiOpen = { interp: false, words: false, explain: false }; };
 // 글자 크기 (문제·해석·카드·이론 글) — 가−/가＋ · 저장됨 (U().fs 0~4)
 const FS = [0.9, 1, 1.12, 1.25, 1.4], FS_DEF = 2;
 const fsIdx = () => { const i = Number(U().fs); return Number.isInteger(i) && i >= 0 && i < FS.length ? i : FS_DEF; };
@@ -334,7 +334,12 @@ function renderQuestion() {
   $("choices").onclick = e => { const b = e.target.closest("[data-choice]"); if (b) answer(b.dataset.choice); };
   $("btnKnown").onclick = e => { const b = e.currentTarget; if (st().known[q.qid]) delete st().known[q.qid]; else st().known[q.qid] = true; save(); b.classList.toggle("on", !!st().known[q.qid]); b.textContent = st().known[q.qid] ? "✅" : "✓"; };
   $("btnFav").onclick = e => { const b = e.currentTarget; if (st().fav[q.qid]) delete st().fav[q.qid]; else st().fav[q.qid] = true; save(); b.classList.toggle("on", !!st().fav[q.qid]); b.textContent = st().fav[q.qid] ? "★" : "☆"; };
-  view.querySelectorAll("[data-panel]").forEach(b => b.onclick = () => { const k = b.dataset.panel; uiOpen[k] = !uiOpen[k]; $(k + "Panel").classList.toggle("show", uiOpen[k]); b.classList.toggle("on", uiOpen[k]); });
+  view.querySelectorAll("[data-panel]").forEach(b => b.onclick = () => {          // 하나 누르면 열려 있던 칸은 닫힘 · 열린 칸을 다시 누르면 닫힘
+    const k = b.dataset.panel, open = !uiOpen[k];
+    resetPanels(); uiOpen[k] = open;
+    for (const x of PANELS) { const el = $(x + "Panel"); if (el) el.classList.toggle("show", !!uiOpen[x]); }
+    view.querySelectorAll("[data-panel]").forEach(x => x.classList.toggle("on", !!uiOpen[x.dataset.panel]));
+  });
   view.querySelectorAll("[data-fs]").forEach(b => b.onclick = () => {
     U().fs = Math.max(0, Math.min(FS.length - 1, fsIdx() + Number(b.dataset.fs))); applyFs(); save();
     view.querySelector('[data-fs="-1"]').disabled = fsIdx() <= 0; view.querySelector('[data-fs="1"]').disabled = fsIdx() >= FS.length - 1;
@@ -343,7 +348,7 @@ function renderQuestion() {
   $("btnNext").onclick = () => go(1);
   $("jumpSel").onchange = e => { U().q[sec] = e.target.value; resetPanels(); save(); renderQuestion(); };
   if (answered) showResult(q, attempt);
-  buildInterpPanel(q); buildWordsPanel(q); buildTextPanel(q, "explain"); buildTextPanel(q, "intent");
+  buildInterpPanel(q); buildWordsPanel(q); buildConceptPanel(q);
   qStart = answered ? 0 : Date.now();
 }
 function showResult(q, attempt) {
@@ -409,13 +414,13 @@ function setFilter(f) {
   resetPanels(); save(); renderQuestion();
 }
 
-/* ── 해석 · 단어 · 개념 · 출제의도 ── */
-const PANELS = ["interp", "words", "explain", "intent"];
-const PANEL_LABEL = { interp: "해석", words: "단어", explain: "개념", intent: "출제의도" };    // explain = 예전 「해설」 · 단어 = interp.words (저장 이름은 그대로)
-const TEXT_HINT = { explain: "이 문제의 핵심 개념 — 「용어 | 설명」으로 쓴 줄은 개념 카드로 만들 수 있어요", intent: "이 문제로 무엇을 묻는지 — 함정 포인트" };
+/* ── 해석 · 단어 · 개념(+출제의도) ── 한 번에 하나만 열림 */
+const PANELS = ["interp", "words", "explain"];
+const PANEL_LABEL = { interp: "해석", words: "단어", explain: "개념" };    // explain = 예전 「해설」 · 개념 칸 안에 출제의도(intent)도 · 단어 = interp.words (저장 이름은 그대로)
 function hasNote(k, qid) {
   if (k === "interp") { const d = st().interp[qid]; return !!(d && (d.full || d.literal)); }
   if (k === "words") { const d = st().interp[qid]; return !!(d && String(d.words || "").trim()); }
+  if (k === "explain") return !!(st().explain[qid] || st().intent[qid]);
   return !!st()[k][qid];
 }
 const nseg = (t, v) => `<div class="nseg"><h4>${t}</h4>${v ? `<div class="val">${esc(v)}</div>` : `<div class="none">저장된 내용 없음</div>`}</div>`;
@@ -438,14 +443,13 @@ function openInterpEdit(q) {
   $("edCancel").onclick = () => buildInterpPanel(q);
 }
 function markHas(k, qid) { const b = document.querySelector(`[data-panel="${k}"]`); if (b) { const h = hasNote(k, qid); b.classList.toggle("has", h); b.title = h ? "저장된 내용 있음" : "아직 비어 있음"; } }
-// 개념 · 출제의도 — 글 하나짜리 칸 (개념의 「용어 | 설명」 줄은 개념 카드로)
-function buildTextPanel(q, k) {
-  const p = $(k + "Panel"); if (!p) return;
-  const lines = k === "explain" ? C.cardLines(st().explain[q.qid]) : [];
-  const unit = cardUnit();
-  p.innerHTML = nseg(PANEL_LABEL[k], st()[k][q.qid] || "") + `<div class="bar"><button type="button" class="btn" data-edit>${PANEL_LABEL[k]} 입력/수정</button>
+// 개념 칸 — 개념 + 출제의도 (직접 써요) · 개념의 「용어 | 설명」 줄은 개념 카드로 만들 수 있음
+function buildConceptPanel(q) {
+  const p = $("explainPanel"); if (!p) return;
+  const lines = C.cardLines(st().explain[q.qid]), unit = cardUnit();
+  p.innerHTML = nseg("개념", st().explain[q.qid] || "") + nseg("출제의도", st().intent[q.qid] || "") + `<div class="bar"><button type="button" class="btn" data-edit>개념 · 출제의도 입력/수정</button>
     ${lines.length ? `<span class="grow"></span><label class="fld">단원 <select class="inp" data-unit>${unitOpts(unit)}</select></label><button type="button" class="btnp" data-cards title="「용어 | 설명」 줄 ${lines.length}개를 개념 카드로 (이미 있는 앞면은 건너뜀)">🃏 개념 카드로 ${lines.length}장</button>` : ""}</div>`;
-  p.querySelector("[data-edit]").onclick = () => openTextEdit(q, k);
+  p.querySelector("[data-edit]").onclick = () => openConceptEdit(q);
   const cb = p.querySelector("[data-cards]");
   if (cb) cb.onclick = () => {
     const u = Number(p.querySelector("[data-unit]").value) || 1; U().cardUnit = u;
@@ -453,16 +457,22 @@ function buildTextPanel(q, k) {
     toast(r.added ? `${secLabel(q.section)} 단원 ${u}에 개념 카드 ${r.added}장${r.dup ? ` · 이미 있는 ${r.dup}장 건너뜀` : ""}` : "이미 다 카드로 있어요");
   };
 }
+function openConceptEdit(q) {
+  const p = $("explainPanel");
+  p.innerHTML = `<div class="elab">개념 <span class="sub">이 문제의 핵심 개념 — 「용어 | 설명」으로 쓴 줄은 개념 카드로 만들 수 있어요</span></div><textarea class="edit" id="edCon" rows="7"></textarea>
+    <div class="elab">출제의도 <span class="sub">이 문제로 무엇을 묻는지 · 함정 포인트</span></div><textarea class="edit" id="edInt" rows="3"></textarea>
+    <div class="bar"><button type="button" class="btnp" id="edConSave">저장</button><button type="button" class="btn" id="edConCancel">취소</button><span class="sub">Ctrl+Enter = 저장</span></div>`;
+  $("edCon").value = st().explain[q.qid] || ""; $("edInt").value = st().intent[q.qid] || ""; $("edCon").focus();
+  const doSave = () => {
+    for (const [k, id] of [["explain", "edCon"], ["intent", "edInt"]]) { const v = $(id).value.trim(); if (v) st()[k][q.qid] = v; else delete st()[k][q.qid]; }
+    save(); buildConceptPanel(q); markHas("explain", q.qid); toast("개념을 저장했어요");
+  };
+  $("edConSave").onclick = doSave;
+  $("edConCancel").onclick = () => buildConceptPanel(q);
+  ["edCon", "edInt"].forEach(id => $(id).addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doSave(); } }));
+}
 const cardUnit = () => { const u = Number(U().cardUnit); return u >= 1 && u <= C.THEORY_UNITS ? u : 1; };
 const unitOpts = u => Array.from({ length: C.THEORY_UNITS }, (_, i) => `<option value="${i + 1}" ${u === i + 1 ? "selected" : ""}>${i + 1}</option>`).join("");
-function openTextEdit(q, k) {
-  const p = $(k + "Panel");
-  p.innerHTML = `<div class="elab">${PANEL_LABEL[k]} <span class="sub">${TEXT_HINT[k]}</span></div><textarea class="edit" rows="6"></textarea>
-    <div class="bar"><button type="button" class="btnp" data-save>저장</button><button type="button" class="btn" data-cancel>취소</button></div>`;
-  const ta = p.querySelector("textarea"); ta.value = st()[k][q.qid] || ""; ta.focus();
-  p.querySelector("[data-save]").onclick = () => { const v = ta.value.trim(); if (v) st()[k][q.qid] = v; else delete st()[k][q.qid]; save(); buildTextPanel(q, k); markHas(k, q.qid); toast(PANEL_LABEL[k] + "을(를) 저장했어요"); };
-  p.querySelector("[data-cancel]").onclick = () => buildTextPanel(q, k);
-}
 // 단어 탭 — 이 문제의 단어(interp.words)를 한 줄씩: ＋ = 영어단어장에 넣기 · ✕ = 이 문제에서 지우기(이 문제에서 넣은 영어단어장 항목도 같이)
 const qWords = qid => C.parseWords((st().interp[qid] || {}).words || "");
 function setQWords(qid, list) {
@@ -587,7 +597,7 @@ const REG_HELP = {
   문제: 지문 … / A. … B. … C. … D. … / 정답: C      → 처음 보는 번호면 문제로 등록
   전체해석 · 직독직해                              → 해석
   암기단어 (한 줄에 「단어 | 뜻」)                  → 문제의 「단어」 탭 (＋ 누르면 영어단어장)
-  개념 · 출제의도                                  → 개념 · 출제의도 칸
+  개념 · 출제의도 (넣으면)                          → 개념 칸 (직접 써도 돼요)
   플래시카드 (Q. 질문 / A. 답변 두 줄씩)            → 개념 카드
 · 있는 칸만 넣어도 돼요 · 이미 있는 번호는 아래 「유지 / 수정」대로 · 같은 단어·카드는 한 번만 · 회독·풀이 기록은 그대로`,
 };
@@ -604,7 +614,7 @@ function openRegister(kind) {
     <div class="col-gap">
       ${all ? "" : `<label class="fld">섹션 지정 (선택) <input class="inp" id="rgSec" placeholder="비우면 번호로 자동 (T2-1 → TCP2)" style="min-width:240px"></label>`}
       <div class="opt rg-opt">같은 번호 문제가 이미 있으면 <label><input type="radio" name="rgSame" value="keep" checked> 기존 문제 유지</label><label><input type="radio" name="rgSame" value="update"> 새 내용으로 수정</label></div>
-      ${all ? `<div class="opt rg-opt">해석·개념·출제의도 <label><input type="radio" name="rgNote" value="fill" checked> 비어 있는 칸만 채움</label><label><input type="radio" name="rgNote" value="over"> 덮어쓰기</label></div>
+      ${all ? `<div class="opt rg-opt">해석·개념 <label><input type="radio" name="rgNote" value="fill" checked> 비어 있는 칸만 채움</label><label><input type="radio" name="rgNote" value="over"> 덮어쓰기</label></div>
       <label class="opt"><input type="checkbox" id="rgWords" ${U().regWords ? "checked" : ""}> 암기단어를 영어단어장에도 바로 넣기 <span class="sub">(끄면 문제의 「단어」 탭에만 — ＋로 골라 넣어요)</span></label>
       <label class="opt"><input type="checkbox" id="rgCards" checked> 플래시카드 → 개념 카드 · 단원 <select class="inp sm" id="rgUnit">${unitOpts(cardUnit())}</select></label>
       <label class="opt"><input type="checkbox" id="rgConcept" checked> 플래시카드 칸이 없는 문제는 개념의 「용어 | 설명」 줄을 카드로</label>` : ""}
