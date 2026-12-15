@@ -6,8 +6,9 @@ import { esc } from "./ui.js";
 
 const mix = a => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
 
-// o: { title, cards:[{ id, front, back, tag? }], shuffle, onMark(id, known), onExit() }
+// o: { title, cards:[{ id, front, back, tag? }], labels?: ["Q.", "A."], shuffle, onMark(id, known), onExit() }
 export function flashView(host, o) {
+  const L = o.labels || ["", ""];
   let queue, total, flipped, done, firstTry, missed;
   const start = list => { queue = o.shuffle ? mix(list) : list.slice(); total = queue.length; flipped = false; done = 0; firstTry = new Set(); missed = new Set(); render(); };
 
@@ -21,8 +22,8 @@ export function flashView(host, o) {
       <button type="button" class="fc-card ${flipped ? "flip" : ""}" data-k="flip" aria-label="카드 뒤집기">
         ${c.tag ? `<span class="fc-tag">${esc(c.tag)}</span>` : ""}
         ${flipped
-          ? `<span class="fc-q">${esc(c.front)}</span><span class="fc-a">${esc(c.back || "(뒷면이 비어 있어요)")}</span>`
-          : `<span class="fc-f">${esc(c.front)}</span><span class="fc-tap">눌러서 뒤집기</span>`}
+          ? `<span class="fc-q">${L[0] ? `<b class="fc-l">${L[0]}</b> ` : ""}${esc(c.front)}</span><span class="fc-a">${L[1] ? `<b class="fc-l">${L[1]}</b>` : ""}<span>${esc(c.back || "(뒷면이 비어 있어요)")}</span></span>`
+          : `<span class="fc-f">${L[0] ? `<b class="fc-l">${L[0]}</b> ` : ""}${esc(c.front)}</span><span class="fc-tap">눌러서 뒤집기</span>`}
       </button>
       <div class="fc-acts"><button type="button" class="btn fc-no" data-k="no">✗ 모름 · 다시</button><button type="button" class="btnp fc-yes" data-k="yes">✓ 알아요</button></div>
       <div class="sub fc-hint">키보드: Space 뒤집기 · ← 모름 · → 알아요</div>

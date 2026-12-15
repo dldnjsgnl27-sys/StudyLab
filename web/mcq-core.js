@@ -17,7 +17,7 @@ export const SECTION_META = {
   TCP1: { label: "TCP 1", order: 1 }, TCP2: { label: "TCP 2", order: 2 }, TCP3: { label: "TCP 3", order: 3 },
   TCP4: { label: "TCP 4", order: 4 }, TCP5: { label: "TCP 5", order: 5 }, TCP6: { label: "TCP 6", order: 6 },
 };
-export const TABS = ["mcq", "tbs", "theory", "wordbook"];
+export const TABS = ["summary", "mcq", "tbs", "theory", "wordbook"];   // summary = 총괄표 (맨 왼쪽)
 export const FILTERS = ["all", "wrong", "fav"];
 export const THEORY_UNITS = 6;
 
@@ -470,6 +470,10 @@ export function defSplit(line) {
   return { front, back };
 }
 const QA_Q = /^\s*(?:Q\d*|질문|앞면?)\s*[.:：)]\s*(.*)$/i;
+const QA_LINE = /^\s*(?:Q\d*|질문)\s*[.:：)]\s*(.+?)\s+\/\s+(?:A\d*|답|답변)\s*[.:：)]\s*(.+)$/i;     // 「Q. 질문 / A. 답변」 한 줄
+// 카드 앞·뒤에 붙은 「Q.」「A.」 머리 떼기 (화면에서 Q. / A. 를 따로 붙여 보여줌)
+export const stripQ = t => String(t || "").replace(/^\s*(?:Q\d*|질문)\s*[.:：)]\s*/i, "");
+export const stripA = t => String(t || "").replace(/^\s*(?:A\d*|답변?|정답)\s*[.:：)]\s*/i, "");
 const QA_A = /^\s*(?:A\d*|답|정답|해답|뒷면?|뒤)\s*[.:：)]\s*(.*)$/i;
 
 // 여러 개 붙여넣기 → 카드. 카드 사이는 빈 줄(또는 ---)
@@ -482,7 +486,10 @@ export function parseCards(text) {
   }
   if (cur.length) blocks.push(cur);
   const cards = []; let skipped = 0;
-  for (const b of blocks) {
+  for (const b0 of blocks) {
+    const b = [];
+    for (const l of b0) { const m = l.match(QA_LINE); if (m) { if (b.length) { cards.push(...parseCards(b.join("\n")).cards.map(c => ({ f: [c.front], b: [c.back] }))); b.length = 0; } cards.push({ f: [m[1].trim()], b: [m[2].trim()] }); } else b.push(l); }
+    if (!b.length) continue;
     if (b.some(l => QA_Q.test(l)) && b.some(l => QA_A.test(l))) {
       let c = null;
       for (const l of b) {
@@ -495,7 +502,7 @@ export function parseCards(text) {
       continue;
     }
     if (b.every(l => /\||\t/.test(l))) {
-      for (const l of b) { const i = l.search(/\||\t/); const f = l.slice(0, i).replace(BUL, "").trim(), bk = l.slice(i + 1).trim(); if (f) cards.push({ f: [f], b: bk ? [bk] : [] }); else skipped++; }
+      for (const l of b) { const i = l.search(/\||\t/); const f = stripQ(l.slice(0, i).replace(BUL, "")).trim(), bk = stripA(l.slice(i + 1)).trim(); if (f) cards.push({ f: [f], b: bk ? [bk] : [] }); else skipped++; }
       continue;
     }
     if (b.length >= 2) { cards.push({ f: [b[0].replace(BUL, "").trim()], b: b.slice(1).map(l => l.trim()) }); continue; }
@@ -546,7 +553,7 @@ export function cardLines(text) {
   const out = [];
   for (const raw of String(text || "").split(/\r?\n/)) {
     const i = raw.indexOf("|"); if (i < 0) continue;
-    const front = raw.slice(0, i).replace(BUL, "").trim(), back = raw.slice(i + 1).trim();
+    const front = stripQ(raw.slice(0, i).replace(BUL, "")).trim(), back = stripA(raw.slice(i + 1)).trim();
     if (front && !out.some(c => sameText(c.front, front))) out.push({ front, back });
   }
   return out;
@@ -698,7 +705,7 @@ export function planRegistration(store, entries, o) {
         const ws = wordSet(it.sec); let dup = 0;
         for (const w of parseWords(f.words)) { const k = w.term.toLowerCase(); if (ws.has(k)) { dup++; continue; } ws.add(k); it.words.push(Object.assign({ q: it.qid }, w)); }
         it.parts.push(`단어 ${it.words.length}${dup ? ` (중복 ${dup} 뺌)` : ""}`);
-      }
+      } else if (f.words) it.parts.push(`단어 ${parseWords(f.words).length} (단어 탭)`);
       const src = f.cards ? parseCards(f.cards).cards : (opt.conceptCards && f.explain ? cardLines(f.explain) : []);
       if (opt.cards && src.length) {
         const cs = cardSet(it.sec); let dup = 0;

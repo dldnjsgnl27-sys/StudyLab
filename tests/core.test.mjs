@@ -273,3 +273,21 @@ test("문제 등록: JSON 붙여넣기 · 새 섹션 만들기 · 숫자만 번�
   assert.ok(num.items[0].warns.some(w => w.includes("검토 필요")));
   assert.ok(C.looksLikeJSON(" [ {") && !C.looksLikeJSON("T2-1"));
 });
+
+test("플래시카드 Q./A. 두 줄 · 한 줄 「Q. … / A. …」 · 「Q. … | A. …」 모두 · 앞의 Q./A. 머리는 뗌", () => {
+  const es = C.parseStudyText("T2-1\n개념: 법인세\n플래시카드:\nQ. 법인세율은?\nA. 21%\nQ. C 법인 신고서는?\nA. Form 1120\n출제의도: 함정");
+  assert.deepEqual(C.parseCards(es[0].f.cards).cards, [{ front: "법인세율은?", back: "21%" }, { front: "C 법인 신고서는?", back: "Form 1120" }]);
+  assert.equal(es[0].f.intent, "함정"); assert.equal(es[0].answer, "");                  // 카드의 「A.」는 정답·보기가 아님
+  assert.deepEqual(C.parseCards("Q. 한 줄 질문 / A. 한 줄 답\nQ. S corp | A. 1120-S").cards, [{ front: "한 줄 질문", back: "한 줄 답" }, { front: "S corp", back: "1120-S" }]);
+  assert.equal(C.stripQ("Q. 질문"), "질문"); assert.equal(C.stripA("A: 답"), "답"); assert.equal(C.stripQ("Quality"), "Quality");
+  const s = C.migrate(oldBackup());
+  const plan = C.planRegistration(s, es, { subj: "TCP", curSec: "TCP2", cardUnit: 1, words: false });
+  assert.deepEqual(plan.items[0].cards.map(c => c.front), ["법인세율은?", "C 법인 신고서는?"]);
+});
+
+test("총괄표 탭 · 단어 탭: 화면 탭 목록 · 옛 저장값", () => {
+  assert.equal(C.TABS[0], "summary");
+  assert.equal(C.migrate({ app: "studylab", version: 2, ui: { tab: "summary" } }).ui.tab, "summary");
+  const plan = C.planRegistration(C.migrate(oldBackup()), C.parseStudyText("T2-1\n암기단어:\nfile | 제출하다\nannual | 연간의"), { subj: "TCP", curSec: "TCP2", words: false });
+  assert.deepEqual(plan.items[0].words, []); assert.ok(plan.items[0].parts.includes("단어 2 (단어 탭)"));
+});

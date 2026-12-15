@@ -9,11 +9,11 @@ import { S, save } from "./store.js";
 import { $, esc, toast, askConfirm, openModal } from "./ui.js";
 import { flashView } from "./flash.js";
 
-const TAB_LABEL = { mcq: "MCQ", tbs: "TBS", theory: "이론정리", wordbook: "영어단어장" };
+const TAB_LABEL = { summary: "총괄표", mcq: "MCQ", tbs: "TBS", theory: "이론정리", wordbook: "영어단어장" };
 const FILTER_LABEL = { all: "전체", wrong: "오답만", fav: "즐겨찾기만" };
 
 let host = null, hooks = {}, BANKS = {};
-let uiOpen = { interp: false, explain: false, intent: false };   // 해석·개념·출제의도 펼침 (화면에서만)
+let uiOpen = { interp: false, words: false, explain: false, intent: false };   // 해석·단어·개념·출제의도 펼침 (화면에서만)
 let flash = null;                                  // 카드 공부 중이면 { ctl } — 탭·섹션을 바꾸면 끝남
 let qStart = 0;                                    // 지금 문제를 연 시각 (풀이 시간)
 let tbsState = { key: "", idx: 0, ans: {}, graded: false, reveal: {} };
@@ -51,10 +51,14 @@ const attemptOf = qid => { const r = curRound(); return r ? st().attempts[r + ":
 const retryOf = qid => { const r = curRound(); return r ? st().retry[r + "::" + qid] : undefined; };
 const qById = qid => bankAll().find(q => q.qid === qid);
 const secLabel = id => { const s = sectionsOf(U().subj, { withHidden: true }).find(x => x.id === id); return s ? s.label : id; };
-const resetPanels = () => { uiOpen = { interp: false, explain: false, intent: false }; };
+const resetPanels = () => { uiOpen = { interp: false, words: false, explain: false, intent: false }; };
+// 글자 크기 (문제·해석·카드·이론 글) — 가−/가＋ · 저장됨 (U().fs 0~4)
+const FS = [0.9, 1, 1.12, 1.25, 1.4], FS_DEF = 2;
+const fsIdx = () => { const i = Number(U().fs); return Number.isInteger(i) && i >= 0 && i < FS.length ? i : FS_DEF; };
+function applyFs() { document.documentElement.style.setProperty("--fs", FS[fsIdx()]); }
 
 /* ═════════ 틀 ═════════ */
-export function mountStudy(el, h) { host = el; hooks = h || {}; rebuild(); renderAll(); }
+export function mountStudy(el, h) { host = el; hooks = h || {}; rebuild(); applyFs(); renderAll(); }
 
 function renderAll() {
   if (!host) return;
@@ -130,7 +134,62 @@ function emptyBox(title, sub, up) {
 function renderPane() {
   flash = null;                                      // 다른 화면을 그리면 카드 공부는 끝
   const t = U().tab;
-  if (t === "tbs") renderTbs(); else if (t === "theory") renderTheory(); else if (t === "wordbook") renderWordbook(); else renderMcq();
+  if (t === "summary") renderSummary(); else if (t === "tbs") renderTbs(); else if (t === "theory") renderTheory(); else if (t === "wordbook") renderWordbook(); else renderMcq();
+}
+
+/* ═════════ 총괄표 (섹션 문제별: 가장 최근 정답 · 해석 · 회독횟수 · 정답률 · 평균 풀이시간) ═════════
+   맨 위: 진도율(지금 회독 · 한 번이라도 푼 문제) · 1회독 걸리는 시간(평균 풀이시간 × 문항 수 · 다 푼 회독의 실제 시간)
+   표 머리글 누르면 정렬 · 문제번호 누르면 그 문제로 · 해석 ✓ 누르면 해석 펼친 채로 */
+let sumSort = { k: "n", dir: 1 };
+const SUM_COLS = [["n", "문제"], ["latest", "가장 최근 정답"], ["interp", "해석"], ["rounds", "회독횟수"], ["acc", "정답률"], ["avg", "평균 풀이시간"]];
+function summaryRows(sec) {
+  const rs = roundsOf(sec);
+  return bank(sec).map(q => {
+    const atts = rs.map(r => ({ r, a: st().attempts[r.id + "::" + q.qid] })).filter(x => x.a);
+    const latest = atts.slice().sort((x, y) => (y.a.at || 0) - (x.a.at || 0))[0] || null;
+    const ok = atts.filter(x => x.a.correct).length, timed = atts.filter(x => x.a.timeMs > 0);
+    const ip = st().interp[q.qid];
+    return { q, n: q.n, latest, rounds: atts.length, ok, acc: atts.length ? ok / atts.length : null,
+      avg: timed.length ? timed.reduce((t, x) => t + x.a.timeMs, 0) / timed.length : null, interp: !!(ip && (ip.full || ip.literal)) };
+  });
+}
+function renderSummary() {
+  const pane = $("pane"); if (!pane) return;
+  const sec = curSec();
+  if (!sec) { pane.innerHTML = emptyBox(`${esc(U().subj)}에 아직 섹션이 없어요.`, firstHint(), true); return; }
+  const b = bank(sec);
+  if (!b.length) { pane.innerHTML = secPicker() + emptyBox("이 섹션에 아직 문제가 없어요.", firstHint(), true); return; }
+  const rows = summaryRows(sec), rs = roundsOf(sec), rid = roundIdOf(sec, false), total = b.length;
+  const cur = rid ? C.roundStats(st(), b, rid) : { solved: 0, timeMs: 0, acc: 0 };
+  const curName = rid ? ((rs.find(r => r.id === rid) || {}).name || "") : "1회독";
+  const ever = rows.filter(r => r.rounds).length;
+  const timed = rows.filter(r => r.avg != null), avgAll = timed.length ? timed.reduce((t, r) => t + r.avg, 0) / timed.length : 0;
+  const allAtt = rows.reduce((t, r) => t + r.rounds, 0), allOk = rows.reduce((t, r) => t + r.ok, 0);
+  const full = rs.map(r => ({ r, s: C.roundStats(st(), b, r.id) })).filter(x => x.s.solved === total);
+  const lastFull = full[full.length - 1];
+  const pct = Math.round(cur.solved / total * 100);
+  const val = (r, k) => k === "latest" ? (r.latest ? (r.latest.a.correct ? 2 : 1) : 0) : k === "interp" ? (r.interp ? 1 : 0) : r[k] == null ? -1 : r[k];
+  const sorted = rows.slice().sort((x, y) => (val(x, sumSort.k) - val(y, sumSort.k)) * sumSort.dir || x.n - y.n);
+  pane.innerHTML = `${secPicker()}
+    <div class="bar"><span class="sec">${esc(secLabel(sec))} 총괄표</span><span class="sub">${total}문항 · 회독 ${rs.length}개</span></div>
+    <div class="sum-top">
+      <div class="sum-box"><span class="sub">진도율 · ${esc(curName)}</span><b>${pct}%</b><span class="sub">${cur.solved} / ${total}문항</span><span class="track"><span class="fill" style="width:${pct}%"></span></span></div>
+      <div class="sum-box"><span class="sub">한 번이라도 푼 문제</span><b>${Math.round(ever / total * 100)}%</b><span class="sub">${ever} / ${total}문항</span></div>
+      <div class="sum-box"><span class="sub">1회독 걸리는 시간 (예상)</span><b>${avgAll ? C.fmtTime(avgAll * total) : "–"}</b><span class="sub">${avgAll ? `평균 ${C.fmtTime(avgAll)} × ${total}문항` : "푼 문제가 생기면 계산해요"}</span></div>
+      <div class="sum-box"><span class="sub">${lastFull ? `다 푼 회독 실제 시간 · ${esc(lastFull.r.name)}` : "지금 회독 누적 풀이시간"}</span><b>${lastFull ? C.fmtTime(lastFull.s.timeMs) : (cur.timeMs ? C.fmtTime(cur.timeMs) : "–")}</b><span class="sub">${lastFull ? `다 푼 회독 ${full.length}개` : "아직 다 푼 회독 없음"}</span></div>
+      <div class="sum-box"><span class="sub">전체 정답률</span><b>${allAtt ? Math.round(allOk / allAtt * 100) + "%" : "–"}</b><span class="sub">풀이 ${allAtt}번 중 ${allOk}번 정답</span></div>
+    </div>
+    <div class="scroll sum-table"><table class="tb"><thead><tr>${SUM_COLS.map(([k, l]) => `<th class="${k === "n" || k === "latest" ? "" : "r"} srt" data-k="${k}" title="눌러서 정렬">${l}${sumSort.k === k ? (sumSort.dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
+      <tbody>${sorted.map(r => {
+        const L = r.latest;
+        const latest = L ? `<span class="chip ${L.a.correct ? "ok" : "err"}" title="${esc(L.r.name)}${L.a.correct ? "" : ` · 정답 ${esc(r.q.answer)}`}">${L.a.correct ? "✓" : "✗"} ${esc(L.a.picked)}</span>${L.a.correct ? "" : `<span class="sub"> 정답 ${esc(r.q.answer)}</span>`} <span class="sub">${esc(L.r.name)}</span>` : `<span class="sub">안 풂</span>`;
+        return `<tr><td><button type="button" class="lnk u qlink" data-go="${esc(r.q.qid)}">${esc(r.q.qid)}</button></td><td>${latest}</td>
+          <td class="r">${r.interp ? `<button type="button" class="lnk u" data-go="${esc(r.q.qid)}" data-p="interp" title="해석 보기">✓</button>` : `<span class="sub">—</span>`}</td>
+          <td class="r">${r.rounds}</td><td class="r">${r.acc == null ? "–" : `${Math.round(r.acc * 100)}%`}<span class="sub"> ${r.rounds ? `(${r.ok}/${r.rounds})` : ""}</span></td>
+          <td class="r">${r.avg == null ? "–" : C.fmtTime(r.avg)}</td></tr>`;
+      }).join("")}</tbody></table></div>`;
+  pane.querySelectorAll("th.srt").forEach(th => th.onclick = () => { const k = th.dataset.k; sumSort = { k, dir: sumSort.k === k ? -sumSort.dir : (k === "acc" || k === "latest" ? 1 : k === "n" ? 1 : -1) }; renderSummary(); });
+  pane.querySelectorAll("[data-go]").forEach(a => a.onclick = () => goToQuestion(sec, a.dataset.go, a.dataset.p || null));
 }
 
 /* ═════════ MCQ ═════════ */
@@ -247,6 +306,7 @@ function renderQuestion() {
         ${q.code ? `<span class="qcode">${esc(q.code)}</span>` : ""}
         ${q.status && q.status !== "OK" ? `<span class="chip warn" title="스캔 원문에 인식 오류가 있을 수 있어요. 정답·보기는 확인된 문제예요.">⚠ 원문 참고용</span>` : ""}
         <span class="grow"></span>
+        <span class="fsz" title="글자 크기"><button type="button" class="icon" data-fs="-1" ${fsIdx() <= 0 ? "disabled" : ""} title="글자 작게">가−</button><button type="button" class="icon" data-fs="1" ${fsIdx() >= FS.length - 1 ? "disabled" : ""} title="글자 크게">가＋</button></span>
         <button type="button" class="icon known ${known ? "on" : ""}" id="btnKnown" title="아는 문제">${known ? "✅" : "✓"}</button>
         <button type="button" class="icon fav ${fav ? "on" : ""}" id="btnFav" title="즐겨찾기">${fav ? "★" : "☆"}</button>
       </div>
@@ -275,11 +335,15 @@ function renderQuestion() {
   $("btnKnown").onclick = e => { const b = e.currentTarget; if (st().known[q.qid]) delete st().known[q.qid]; else st().known[q.qid] = true; save(); b.classList.toggle("on", !!st().known[q.qid]); b.textContent = st().known[q.qid] ? "✅" : "✓"; };
   $("btnFav").onclick = e => { const b = e.currentTarget; if (st().fav[q.qid]) delete st().fav[q.qid]; else st().fav[q.qid] = true; save(); b.classList.toggle("on", !!st().fav[q.qid]); b.textContent = st().fav[q.qid] ? "★" : "☆"; };
   view.querySelectorAll("[data-panel]").forEach(b => b.onclick = () => { const k = b.dataset.panel; uiOpen[k] = !uiOpen[k]; $(k + "Panel").classList.toggle("show", uiOpen[k]); b.classList.toggle("on", uiOpen[k]); });
+  view.querySelectorAll("[data-fs]").forEach(b => b.onclick = () => {
+    U().fs = Math.max(0, Math.min(FS.length - 1, fsIdx() + Number(b.dataset.fs))); applyFs(); save();
+    view.querySelector('[data-fs="-1"]').disabled = fsIdx() <= 0; view.querySelector('[data-fs="1"]').disabled = fsIdx() >= FS.length - 1;
+  });
   $("btnPrev").onclick = () => go(-1);
   $("btnNext").onclick = () => go(1);
   $("jumpSel").onchange = e => { U().q[sec] = e.target.value; resetPanels(); save(); renderQuestion(); };
   if (answered) showResult(q, attempt);
-  buildInterpPanel(q); buildTextPanel(q, "explain"); buildTextPanel(q, "intent");
+  buildInterpPanel(q); buildWordsPanel(q); buildTextPanel(q, "explain"); buildTextPanel(q, "intent");
   qStart = answered ? 0 : Date.now();
 }
 function showResult(q, attempt) {
@@ -345,33 +409,32 @@ function setFilter(f) {
   resetPanels(); save(); renderQuestion();
 }
 
-/* ── 해석 · 개념 · 출제의도 ── */
-const PANELS = ["interp", "explain", "intent"];
-const PANEL_LABEL = { interp: "해석", explain: "개념", intent: "출제의도" };    // explain = 예전 「해설」 (저장 이름은 그대로)
+/* ── 해석 · 단어 · 개념 · 출제의도 ── */
+const PANELS = ["interp", "words", "explain", "intent"];
+const PANEL_LABEL = { interp: "해석", words: "단어", explain: "개념", intent: "출제의도" };    // explain = 예전 「해설」 · 단어 = interp.words (저장 이름은 그대로)
 const TEXT_HINT = { explain: "이 문제의 핵심 개념 — 「용어 | 설명」으로 쓴 줄은 개념 카드로 만들 수 있어요", intent: "이 문제로 무엇을 묻는지 — 함정 포인트" };
 function hasNote(k, qid) {
-  if (k === "interp") { const d = st().interp[qid]; return !!(d && (d.full || d.literal || d.words)); }
+  if (k === "interp") { const d = st().interp[qid]; return !!(d && (d.full || d.literal)); }
+  if (k === "words") { const d = st().interp[qid]; return !!(d && String(d.words || "").trim()); }
   return !!st()[k][qid];
 }
 const nseg = (t, v) => `<div class="nseg"><h4>${t}</h4>${v ? `<div class="val">${esc(v)}</div>` : `<div class="none">저장된 내용 없음</div>`}</div>`;
 function buildInterpPanel(q) {
   const p = $("interpPanel"); if (!p) return;
   const d = st().interp[q.qid] || { full: "", literal: "", words: "" };
-  p.innerHTML = nseg("전체해석", d.full) + nseg("직독직해", d.literal) + nseg("암기단어", d.words) +
-    `<div class="bar"><button type="button" class="btn" id="btnInterpEdit">해석 입력/수정</button>${d.words ? `<button type="button" class="btn" id="btnAddWords">영어단어장에 추가</button>` : ""}</div>`;
+  p.innerHTML = nseg("전체해석", d.full) + nseg("직독직해", d.literal) +
+    `<div class="bar"><button type="button" class="btn" id="btnInterpEdit">해석 입력/수정</button></div>`;
   $("btnInterpEdit").onclick = () => openInterpEdit(q);
-  const ab = $("btnAddWords"); if (ab) ab.onclick = () => addWordsToBook(d.words, q.qid);
 }
 function openInterpEdit(q) {
   const p = $("interpPanel");
   const d = st().interp[q.qid] || { full: "", literal: "", words: "" };
   p.innerHTML = `<div class="elab">전체해석</div><textarea class="edit" id="edFull" rows="4"></textarea>
     <div class="elab">직독직해</div><textarea class="edit" id="edLit" rows="4"></textarea>
-    <div class="elab">암기단어 <span class="sub">형식: 단어 | 뜻 (한 줄에 하나)</span></div><textarea class="edit" id="edWords" rows="4" placeholder="authoritative | 권위 있는&#10;pervasive | 전반적인, 광범위한"></textarea>
     <div class="bar"><button type="button" class="btnp" id="edSave">저장</button><button type="button" class="btn" id="edCancel">취소</button></div>`;
-  $("edFull").value = d.full || ""; $("edLit").value = d.literal || ""; $("edWords").value = d.words || "";
+  $("edFull").value = d.full || ""; $("edLit").value = d.literal || "";
   $("edFull").focus();
-  $("edSave").onclick = () => { st().interp[q.qid] = { full: $("edFull").value.trim(), literal: $("edLit").value.trim(), words: $("edWords").value.trim() }; save(); buildInterpPanel(q); markHas("interp", q.qid); toast("해석을 저장했어요"); };
+  $("edSave").onclick = () => { st().interp[q.qid] = { full: $("edFull").value.trim(), literal: $("edLit").value.trim(), words: (st().interp[q.qid] || {}).words || "" }; save(); buildInterpPanel(q); markHas("interp", q.qid); toast("해석을 저장했어요"); };   // 단어는 「단어」 탭에서
   $("edCancel").onclick = () => buildInterpPanel(q);
 }
 function markHas(k, qid) { const b = document.querySelector(`[data-panel="${k}"]`); if (b) { const h = hasNote(k, qid); b.classList.toggle("has", h); b.title = h ? "저장된 내용 있음" : "아직 비어 있음"; } }
@@ -400,17 +463,45 @@ function openTextEdit(q, k) {
   p.querySelector("[data-save]").onclick = () => { const v = ta.value.trim(); if (v) st()[k][q.qid] = v; else delete st()[k][q.qid]; save(); buildTextPanel(q, k); markHas(k, q.qid); toast(PANEL_LABEL[k] + "을(를) 저장했어요"); };
   p.querySelector("[data-cancel]").onclick = () => buildTextPanel(q, k);
 }
-function addWordsToBook(text, qid) {
-  const items = C.parseWords(text);
-  if (!items.length) { toast("추가할 단어가 없어요"); return; }
-  const sec = curSec(); const list = st().wordbook[sec] || (st().wordbook[sec] = []);
-  let added = 0, dup = 0;
-  for (const it of items) {
-    const ex = list.find(w => String(w.term).toLowerCase() === it.term.toLowerCase());
-    if (ex) { dup++; if (!ex.meaning && it.mean) ex.meaning = it.mean; continue; }
-    list.push(Object.assign({ id: C.newId("w"), term: it.term, meaning: it.mean, done: false, at: Date.now() }, qid ? { q: qid } : {})); added++;
-  }
-  save(); toast(`영어단어장 추가: ${added}개${dup ? `, 이미 있는 단어 ${dup}개` : ""}`);
+// 단어 탭 — 이 문제의 단어(interp.words)를 한 줄씩: ＋ = 영어단어장에 넣기 · ✕ = 이 문제에서 지우기(이 문제에서 넣은 영어단어장 항목도 같이)
+const qWords = qid => C.parseWords((st().interp[qid] || {}).words || "");
+function setQWords(qid, list) {
+  const d = Object.assign({ full: "", literal: "", words: "" }, st().interp[qid] || {});
+  d.words = list.map(w => w.mean ? `${w.term} | ${w.mean}` : w.term).join("\n");
+  if (!d.full && !d.literal && !d.words) delete st().interp[qid]; else st().interp[qid] = d;
+}
+const inBook = (sec, term) => (st().wordbook[sec] || []).find(w => String(w.term).toLowerCase() === String(term).toLowerCase());
+function buildWordsPanel(q) {
+  const p = $("wordsPanel"); if (!p) return;
+  const list = qWords(q.qid), sec = q.section, left = list.filter(w => !inBook(sec, w.term)).length;
+  p.innerHTML = `<div class="nseg"><h4>단어 <span class="sub">${list.length}개${list.length ? " · ＋ 누르면 영어단어장에 · ✕ 누르면 지워요" : ""}</span></h4>
+    ${list.length ? `<div class="qwords">${list.map((w, i) => { const b = inBook(sec, w.term); return `<div class="qw ${b ? "in" : ""}">
+      <span class="term">${esc(w.term)}</span><span class="mean">${esc(w.mean || "—")}</span>
+      ${b ? `<span class="chip ok" title="영어단어장에 있어요">✓ 단어장</span>` : `<button type="button" class="icon add" data-wadd="${i}" title="영어단어장에 추가">＋</button>`}
+      <button type="button" class="icon del" data-wdel="${i}" title="이 단어 지우기 (이 문제에서 넣은 영어단어장 단어도 같이)">✕</button></div>`; }).join("")}</div>` : `<div class="none">저장된 단어 없음</div>`}</div>
+    <div class="bar"><input class="inp" id="qwT" placeholder="단어·표현" autocomplete="off" style="flex:1 1 140px"><input class="inp" id="qwM" placeholder="뜻" autocomplete="off" style="flex:2 1 180px">
+      <button type="button" class="btn" id="qwAdd">이 문제에 추가</button>${left > 1 ? `<button type="button" class="btnp" id="qwAll">＋ 전부 단어장에 (${left})</button>` : ""}</div>`;
+  p.querySelectorAll("[data-wadd]").forEach(b => b.onclick = () => {
+    const w = list[Number(b.dataset.wadd)]; addWords(sec, [{ term: w.term, mean: w.mean, q: q.qid }]);
+    buildWordsPanel(q); toast(`「${w.term}」 영어단어장에 넣었어요`);
+  });
+  p.querySelectorAll("[data-wdel]").forEach(b => b.onclick = () => {
+    const w = list[Number(b.dataset.wdel)], bk = inBook(sec, w.term);
+    setQWords(q.qid, list.filter((_, i) => i !== Number(b.dataset.wdel)));
+    const fromHere = bk && bk.q === q.qid;
+    if (fromHere) st().wordbook[sec] = (st().wordbook[sec] || []).filter(x => x !== bk);
+    save(); buildWordsPanel(q); markHas("words", q.qid);
+    toast(`「${w.term}」 지웠어요${fromHere ? " (영어단어장에서도)" : bk ? " — 영어단어장 단어는 다른 곳에서 넣은 거라 그대로 둬요" : ""}`);
+  });
+  const addOne = () => {
+    const term = $("qwT").value.trim(), mean = $("qwM").value.trim(); if (!term) { $("qwT").focus(); return; }
+    if (list.some(w => w.term.toLowerCase() === term.toLowerCase())) { toast("이 문제에 이미 있는 단어예요"); return; }
+    setQWords(q.qid, [...list, { term, mean }]); save(); buildWordsPanel(q); markHas("words", q.qid); $("qwT").focus();
+  };
+  $("qwAdd").onclick = addOne;
+  $("qwT").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("qwM").focus(); } });
+  $("qwM").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addOne(); } });
+  const all = $("qwAll"); if (all) all.onclick = () => { const r = addWords(sec, list.filter(w => !inBook(sec, w.term)).map(w => ({ term: w.term, mean: w.mean, q: q.qid }))); buildWordsPanel(q); toast(`영어단어장에 ${r.added}개 넣었어요`); };
 }
 
 /* ── 회독 · 섹션 ── */
@@ -495,9 +586,9 @@ const REG_HELP = {
   T2-11. MCQ-04752
   문제: 지문 … / A. … B. … C. … D. … / 정답: C      → 처음 보는 번호면 문제로 등록
   전체해석 · 직독직해                              → 해석
-  암기단어 (한 줄에 「단어 | 뜻」)                  → 해석 + 영어단어장
+  암기단어 (한 줄에 「단어 | 뜻」)                  → 문제의 「단어」 탭 (＋ 누르면 영어단어장)
   개념 · 출제의도                                  → 개념 · 출제의도 칸
-  플래시카드 (한 줄에 「앞면 | 뒷면」)              → 개념 카드
+  플래시카드 (Q. 질문 / A. 답변 두 줄씩)            → 개념 카드
 · 있는 칸만 넣어도 돼요 · 이미 있는 번호는 아래 「유지 / 수정」대로 · 같은 단어·카드는 한 번만 · 회독·풀이 기록은 그대로`,
 };
 const ST_LABEL = { new: ["ok", "새 문제"], update: ["warn", "수정"], keep: ["gray", "기존 유지"], same: ["gray", "변경 없음"], notes: ["ok", "자료 추가"], error: ["err", "오류"] };
@@ -514,7 +605,7 @@ function openRegister(kind) {
       ${all ? "" : `<label class="fld">섹션 지정 (선택) <input class="inp" id="rgSec" placeholder="비우면 번호로 자동 (T2-1 → TCP2)" style="min-width:240px"></label>`}
       <div class="opt rg-opt">같은 번호 문제가 이미 있으면 <label><input type="radio" name="rgSame" value="keep" checked> 기존 문제 유지</label><label><input type="radio" name="rgSame" value="update"> 새 내용으로 수정</label></div>
       ${all ? `<div class="opt rg-opt">해석·개념·출제의도 <label><input type="radio" name="rgNote" value="fill" checked> 비어 있는 칸만 채움</label><label><input type="radio" name="rgNote" value="over"> 덮어쓰기</label></div>
-      <label class="opt"><input type="checkbox" id="rgWords" checked> 암기단어 → 영어단어장</label>
+      <label class="opt"><input type="checkbox" id="rgWords" ${U().regWords ? "checked" : ""}> 암기단어를 영어단어장에도 바로 넣기 <span class="sub">(끄면 문제의 「단어」 탭에만 — ＋로 골라 넣어요)</span></label>
       <label class="opt"><input type="checkbox" id="rgCards" checked> 플래시카드 → 개념 카드 · 단원 <select class="inp sm" id="rgUnit">${unitOpts(cardUnit())}</select></label>
       <label class="opt"><input type="checkbox" id="rgConcept" checked> 플래시카드 칸이 없는 문제는 개념의 「용어 | 설명」 줄을 카드로</label>` : ""}
     </div>
@@ -569,7 +660,7 @@ function openRegister(kind) {
   };
   $("rgGo").onclick = () => {
     preview(); if (!plan || !plan.counts.usable) return;
-    const o = opts(); if (all) U().cardUnit = o.cardUnit;
+    const o = opts(); if (all) { U().cardUnit = o.cardUnit; U().regWords = $("rgWords").checked; }
     const d = C.applyRegistration(st(), plan, o);
     rebuild();
     // 지금 섹션에 문제가 없으면 새로 넣은 섹션으로
@@ -807,8 +898,8 @@ function renderCards(sec) {
   $("cStudy").onclick = () => {
     const pick = scopedCards(sec).filter(c => passCard(c, cardFilter()));
     startFlash(`${secLabel(sec)} · ${cardScope() === "unit" ? "단원 " + thUnit : "섹션 전체"} 개념 카드`,
-      pick.map(c => ({ id: c.id, front: c.front, back: c.back, tag: cardScope() === "sec" ? "단원 " + c.unit : "" })),
-      (id, known) => { const c = cardsOf(sec).find(x => x.id === id); if (c) { c.known = known; c.seen = (c.seen || 0) + 1; c.last = Date.now(); save(); } });
+      pick.map(c => ({ id: c.id, front: C.stripQ(c.front), back: C.stripA(c.back), tag: cardScope() === "sec" ? "단원 " + c.unit : "" })),
+      (id, known) => { const c = cardsOf(sec).find(x => x.id === id); if (c) { c.known = known; c.seen = (c.seen || 0) + 1; c.last = Date.now(); save(); } }, ["Q.", "A."]);
   };
   box.querySelectorAll(".ccard [data-act]").forEach(b => b.onclick = async () => {
     const el = b.closest(".ccard"), c = cardsOf(sec).find(x => x.id === el.dataset.id); if (!c) return;
@@ -820,7 +911,7 @@ function renderCards(sec) {
 function cardHtml(c, scope) {
   const s = c.known ? ["ok", "아는 카드"] : c.seen ? ["err", "모름"] : ["gray", "새 카드"];
   return `<div class="ccard" data-id="${esc(c.id)}">
-    <div class="cf">${esc(c.front)}</div><div class="cb">${esc(c.back || "—")}</div>
+    <div class="cf qa"><b>Q.</b><span>${esc(C.stripQ(c.front))}</span></div><div class="cb qa"><b>A.</b><span>${esc(C.stripA(c.back) || "—")}</span></div>
     <div class="bar"><span class="chip ${s[0]}">${s[1]}</span>${scope === "sec" ? `<span class="chip gray">단원 ${c.unit}</span>` : ""}${c.q ? `<button type="button" class="chip q" data-act="goq" title="이 개념이 나온 문제로 가기">${esc(c.q)}</button>` : ""}<span class="grow"></span>
       <button type="button" class="btn sm" data-act="edit">수정</button><button type="button" class="btn sm" data-act="del">삭제</button></div></div>`;
 }
@@ -829,15 +920,15 @@ function addCards(sec, unit, list) {
   for (const c of list) {
     if (!String(c.front || "").trim()) continue;
     if (arr.some(x => x.unit === unit && C.sameText(x.front, c.front))) { dup++; continue; }
-    arr.push(Object.assign({ id: C.newId("c"), unit, front: c.front.trim(), back: String(c.back || "").trim(), known: false, seen: 0, at: Date.now() }, c.q ? { q: c.q } : {})); added++;
+    arr.push(Object.assign({ id: C.newId("c"), unit, front: C.stripQ(c.front).trim(), back: C.stripA(c.back).trim(), known: false, seen: 0, at: Date.now() }, c.q ? { q: c.q } : {})); added++;
   }
   save(); return { added, dup };
 }
 function openAddCard(sec) {
   const f = $("cForm"); if (!f) return;
   f.innerHTML = `<div class="card cform">
-    <label class="fld col">앞면 — 개념·질문<textarea class="edit" id="cfF" rows="2" placeholder="예) Basis 의 뜻은?"></textarea></label>
-    <label class="fld col">뒷면 — 설명·답<textarea class="edit" id="cfB" rows="4" placeholder="예) 손익을 계산할 때 기준이 되는 금액"></textarea></label>
+    <label class="fld col">Q. 질문<textarea class="edit" id="cfF" rows="2" placeholder="예) Basis 의 뜻은?"></textarea></label>
+    <label class="fld col">A. 답변<textarea class="edit" id="cfB" rows="4" placeholder="예) 손익을 계산할 때 기준이 되는 금액"></textarea></label>
     <div class="bar"><button type="button" class="btnp" id="cfSave">저장하고 다음 카드</button><button type="button" class="btn" id="cfClose">닫기</button><span class="sub">단원 ${thUnit}에 들어가요 · Ctrl+Enter = 저장</span></div></div>`;
   const doSave = () => {
     const front = $("cfF").value.trim(); if (!front) { toast("앞면을 써 주세요"); $("cfF").focus(); return; }
@@ -862,10 +953,12 @@ function editCardInline(el, sec, c) {
   el.querySelector('[data-a="cancel"]').onclick = renderTheory;
 }
 const CARD_FORMAT =
-`카드 사이는 빈 줄로 나눠요.
-  개념 | 설명              ← 한 줄에 카드 하나 (여러 줄 연달아 써도 돼요)
-  Q: 질문
-  A: 답                    ← 여러 줄 써도 돼요
+`Q.와 A.를 두 줄로 쓰면 카드 하나예요 (여러 장 연달아 써도 돼요).
+  Q. 질문
+  A. 답변
+  Q. 다음 질문
+  A. 다음 답변
+· 「개념 | 설명」 한 줄, 「Q. 질문 / A. 답변」 한 줄도 돼요
   첫 줄은 앞면
   다음 줄부터는 뒷면
 · Word·메모장 파일을 골라도 돼요 (.docx / .txt / .md)`;
@@ -880,7 +973,7 @@ function openCardBulk(sec) {
     const r = C.parseCards($("cbText").value), box = $("cbPrev"); box.hidden = false;
     const dup = r.cards.filter(c => cardsOf(sec).some(x => x.unit === unit && C.sameText(x.front, c.front))).length;
     box.textContent = r.cards.length
-      ? `카드 ${r.cards.length}장${dup ? ` (이미 있는 앞면 ${dup}장은 건너뜀)` : ""}${r.skipped ? ` · 알아보지 못한 줄 ${r.skipped}개` : ""}\n` + r.cards.slice(0, 6).map(c => `· ${c.front.split("\n")[0]}  →  ${(c.back || "—").split("\n")[0]}`).join("\n") + (r.cards.length > 6 ? `\n… 외 ${r.cards.length - 6}장` : "")
+      ? `카드 ${r.cards.length}장${dup ? ` (이미 있는 앞면 ${dup}장은 건너뜀)` : ""}${r.skipped ? ` · 알아보지 못한 줄 ${r.skipped}개` : ""}\n\n` + r.cards.slice(0, 5).map(c => `Q. ${c.front.split("\n")[0]}\nA. ${(c.back || "—").split("\n")[0]}`).join("\n\n") + (r.cards.length > 5 ? `\n\n… 외 ${r.cards.length - 5}장` : "")
       : "카드를 찾지 못했어요. 위 형식을 확인하세요.";
     return r;
   };
@@ -913,7 +1006,7 @@ function openCardsFromTheory(sec, unit) {
     <div class="sub">노트에서 카드 후보 ${cands.length}장을 찾았어요. 만들 카드만 체크하세요 (만든 뒤에도 고칠 수 있어요).</div>
     <div class="bar"><button type="button" class="lnk u" id="ctAll">모두 선택</button><button type="button" class="lnk u" id="ctNone">모두 해제</button></div>
     <div class="cands">${cands.map((c, i) => `<label class="cand ${exists(c) ? "dup" : ""}"><input type="checkbox" data-i="${i}" ${exists(c) ? "" : "checked"}>
-      <span><b>${esc(c.front)}</b>${exists(c) ? ` <span class="chip gray">이미 있음</span>` : ""}<span class="cb">${esc(c.back)}</span></span></label>`).join("")}</div>
+      <span><span class="qa"><b>Q.</b><span><b>${esc(c.front)}</b>${exists(c) ? ` <span class="chip gray">이미 있음</span>` : ""}</span></span><span class="cb qa"><b>A.</b><span>${esc(c.back)}</span></span></span></label>`).join("")}</div>
     <div class="fmt">${esc(TH_TIPS)}</div>
     <div class="bar"><button type="button" class="btnp" id="ctMake"></button></div>`, { width: 720 });
   const boxes = [...m.body.querySelectorAll("[data-i]")];
@@ -1000,7 +1093,7 @@ function renderWordbook() {
     const act = btn.dataset.act;
     if (act === "done") { f.w.done = !f.w.done; save(); renderWordbook(); }
     else if (act === "peek") { wbPeek.add(row.dataset.k); renderWordbook(); }
-    else if (act === "goq") goToQuestion(f.sec, f.w.q);
+    else if (act === "goq") goToQuestion(f.sec, f.w.q, "words");
     else if (act === "del") { if (await askConfirm(`「${f.w.term}」 단어를 삭제할까요?`, "삭제")) { st().wordbook[f.sec] = (st().wordbook[f.sec] || []).filter(x => x.id !== f.w.id); save(); renderWordbook(); } }
     else if (act === "edit") startWordEdit(row, f.w);
   });
@@ -1037,16 +1130,16 @@ function startWordEdit(row, w) {
 // 영어단어장·개념 카드 → 그 단어·개념이 나온 문제 (해석 / 개념 칸 펼친 채로)
 function goToQuestion(sec, qid, panel) {
   U().sec[U().subj] = sec; U().q[sec] = qid; U().filter = "all"; U().tab = "mcq";
-  resetPanels(); uiOpen[panel || "interp"] = true; save();
+  resetPanels(); if (panel !== null) uiOpen[panel || "interp"] = true; save();
   const t = $("inTabs"); if (t) t.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x.dataset.tab === "mcq"));
   renderSide(); renderPane();
 }
 
 /* ═════════ 카드 공부 (flash.js) ═════════ */
-function startFlash(title, cards, onMark) {
+function startFlash(title, cards, onMark, labels) {
   if (!cards.length) { toast("공부할 카드가 없어요"); return; }
   const pane = $("pane"); if (!pane) return;
-  flash = { ctl: flashView(pane, { title, cards, shuffle: !!U().fcShuffle, onMark, onExit: () => { flash = null; renderPane(); } }) };
+  flash = { ctl: flashView(pane, { title, cards, labels, shuffle: !!U().fcShuffle, onMark, onExit: () => { flash = null; renderPane(); } }) };
 }
 
 /* ═════════ 키보드: (카드 공부) Space·←·→ / (MCQ) A·B·C·D 고르기 · ←/→ 이동 (글 쓰는 칸에서는 안 먹음 — app.js에서 거름) ═════════ */
