@@ -10,6 +10,8 @@ import { createSync } from "./sync.js";
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 import { mountStudy, onKey, rebuild } from "./mcq-page.js";
 import { mountGoals } from "./goals-page.js";
+import { leaveTbs } from "./tbs-page.js";
+import * as TBSDB from "./tbs-db.js";
 
 const TOPS = [
   { id: "cpa", label: "미국회계사", subjects: C.SUBJECTS },
@@ -45,6 +47,7 @@ function render() {
   $("btnRestore").onclick = () => $("restoreFile").click();
   $("restoreFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) restore(f); };
   paintSync();
+  if (home || !top.subjects.length) { leaveTbs(); document.body.classList.remove("tbs-ws"); }
   if (home) mountGoals($("view"));
   else if (top.subjects.length) mountStudy($("view"), { onSubject: render });
   else $("view").innerHTML = `<div class="row"><main class="main"><div class="empty card"><b>세무사 2차</b>는 준비 중이에요.<div class="sub" style="margin-top:6px">과목 구성을 정하면 여기에 과목 탭이 생겨요.</div></div></main></div>`;
@@ -164,13 +167,14 @@ function openLogin() {
   $("lgEmail").focus();
 }
 async function startSync() {
-  if (!syncOn || S.demo) return;
+  if (S.demo) return;
+  if (!syncOn) { TBSDB.setClient(null, null); return; }
   paintSync();
   let client;
   try {
     const { createClient } = await import(SB_URL);
     client = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: "studylab-auth" } });
-  } catch (e) { syncFail = "동기화 도구를 불러오지 못했어요 — 인터넷 연결을 확인하고 새로고침해 주세요. (이 기기에는 그대로 저장돼요)"; paintSync(); return; }
+  } catch (e) { syncFail = "동기화 도구를 불러오지 못했어요 — 인터넷 연결을 확인하고 새로고침해 주세요. (이 기기에는 그대로 저장돼요)"; paintSync(); TBSDB.fail(syncFail); return; }
   let mem = {};                                     // 저장이 막힌 브라우저용
   const storage = { getItem: k => { try { return localStorage.getItem(k); } catch (e) { return mem[k] ?? null; } }, setItem: (k, v) => { mem[k] = v; try { localStorage.setItem(k, v); } catch (e) { /* 메모리로 */ } } };
   sync = createSync({
@@ -192,6 +196,7 @@ async function startSync() {
       toast(reason === "login" ? "서버 기록과 맞췄어요" : reason === "conflict" ? "다른 기기 기록과 합쳤어요" : "다른 기기에서 공부한 기록을 불러왔어요");
     },
   });
+  client.auth.onAuthStateChange((ev, session) => { setTimeout(() => TBSDB.setClient(client, session ? session.user : null), 0); });      // TBS 문제·기록 (tbs-db.js)
   hooks.afterSave = () => sync.changed();
   document.addEventListener("visibilitychange", () => { if (!sync.user) return; if (document.hidden) sync.flush(); else sync.pull("focus"); });
   window.addEventListener("pagehide", () => { if (sync.user) sync.flush(); });
