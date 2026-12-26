@@ -26,6 +26,8 @@
 | `web/config.js` | Supabase 주소·**publishable 키만** (비면 동기화 안 보임, 이 기기에만 저장) |
 | `supabase/002_grants.sql` | 「permission denied for table study_state」 고치기 — 2026-05-30 이후 만든 Supabase 프로젝트는 표에 GRANT가 따로 필요(RLS만으론 안 됨) · authenticated에만 select·insert·update(이력은 select) · anon 없음 · 정책은 로그인한 본인 줄만 |
 | `supabase/001_study_state.sql` | 동기화 표 + 본인만(RLS) + 이력 보관 `study_state_history`(10분마다 한 벌, main 60·data 10) — StudyLab 전용 새 프로젝트 SQL Editor에서 Run |
+| `web/tbs-page.js` · `web/tbs-ws.js` · `web/tbs-db.js` · `web/tbs-core.js` · `web/tbs.css` | **TBS 시뮬레이션** (2026-12-26 · TCP만, 왼쪽 메뉴 TCP 4 바로 아래 · 안쪽 TBS 탭은 TCP에서 뺌, REG·AUD·FAR은 예전 탭 그대로) — 홈·단원별·오답노트·실전모의고사 · 풀이 화면(개념학습/실전/복습, 자료 창, 계산기, 계산표, 형광펜, 셀별 채점·해설, 최초/연쇄 오류, 변형 문제) · 관리(고치기·이력·JSON) · 진행 기록은 `TBS_PROGRESS.md` |
+| `supabase/003_tbs.sql` | TBS 표·권한·서버 채점 — 교재 문제·정답은 이 표에만(비공개). 정답표는 제출 뒤 함수로만 받음 |
 | `web/ui.js` | 알림·확인창·모달 |
 | `web/demo-data.js` | 주소 끝 `?demo=1` → 샘플 문제로 화면만 (저장 안 함) |
 | `GPT_업로드_명령.md` | GPT에 10문제마다 보내는 업로드용 명령 (이 형식을 바꾸면 `parseBulk`·시험 `tests/fixtures/gpt-upload-sample.txt`도 같이) |
@@ -50,6 +52,7 @@
 7. 아직 동작 안 하는 버튼은 `disabled` + title 안내 (모양만 있는 버튼 금지).
 8. 교재 문제 데이터(JSON·Word)는 저장소에 올리지 않음 — 사이트에서 「＋ 문제 데이터 올리기」로.
 9. 커밋 메시지는 한국어로 무엇을 바꿨는지.
+10. 이 저장소는 **공개** — TBS 지문·정답·해설·원본 쪽 그림을 코드·시험·문서에 넣지 않기. 채점 규칙은 `tbs-core.js`와 `003_tbs.sql` 둘을 같이 고치기.
 
 ## 다음 할 일
 - [x] 동기화 코드 (2026-12-14) — `sync.js` · `supabase/001_study_state.sql`

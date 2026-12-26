@@ -8,7 +8,9 @@
 | `supabase/` | 기기 사이 동기화 표 SQL |
 | `tests/` | 규칙·동기화 시험 `node --test tests/*.test.mjs` |
 
-- 기록은 이 브라우저에 먼저 저장되고, 오른쪽 위 「☁ 로그인」을 하면 PC·휴대폰이 같은 기록을 써요 (Supabase — `supabase/001_study_state.sql`, `web/config.js`).
+- TBS(시뮬레이션): `supabase/003_tbs.sql` 실행 → 로그인 → TBS → 「파일 가져오기」. 진행 기록은 `TBS_PROGRESS.md`.
+
+기록은 이 브라우저에 먼저 저장되고, 오른쪽 위 「☁ 로그인」을 하면 PC·휴대폰이 같은 기록을 써요 (Supabase — `supabase/001_study_state.sql`, `web/config.js`).
 - 가끔 「백업 받기」로 파일도 받아 두세요.
 - 예전 「TCP · MCQ Lab」 기록: 예전 파일에서 「백업」 → 이 사이트 「복원」 → 「합치기」.
 - 문제 넣기: 「＋ 문제 등록」에 붙여넣기(글·JSON) — 파일은 선택.

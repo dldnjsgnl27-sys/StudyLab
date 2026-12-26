@@ -9,3 +9,7 @@ node_modules/
 data/
 *_backup_*.json
 StudyLab_복원전_*.json
+
+# 교재 원본·빌드·백업, 교재 숫자가 든 시험 (PC에만)
+private/
+tests/tbs-test.html
