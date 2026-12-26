@@ -8,7 +8,7 @@ import * as C from "./mcq-core.js";
 import { S, save } from "./store.js";
 import { $, esc, toast, askConfirm, openModal } from "./ui.js";
 import { flashView } from "./flash.js";
-import { mountTbs, leaveTbs, sideTbs, openView } from "./tbs-page.js";
+import { mountTbs, leaveTbs } from "./tbs-page.js";
 
 const TAB_LABEL = { summary: "총괄표", mcq: "MCQ", tbs: "TBS", theory: "이론정리", wordbook: "영어단어장" };
 const FILTER_LABEL = { all: "전체", wrong: "오답만", fav: "즐겨찾기만" };
@@ -61,27 +61,18 @@ function applyFs() { document.documentElement.style.setProperty("--fs", FS[fsIdx
 /* ═════════ 틀 ═════════ */
 export function mountStudy(el, h) { host = el; hooks = h || {}; rebuild(); applyFs(); renderAll(); }
 
-// TCP의 TBS는 안쪽 탭이 아니라 왼쪽 메뉴(TCP 4 바로 아래)에서 — 화면은 tbs-page.js (다른 과목은 예전 TBS 탭 그대로)
-const tbsHere = () => U().subj === "TCP";
-const tbsOn = () => tbsHere() && !!U().tbsOn;
-const tabsNow = () => C.TABS.filter(t => !(t === "tbs" && tbsHere()));
-function goTbs(v) { openView(v); U().tbsOn = true; save(); renderAll(); }
+// TCP의 TBS 탭은 tbs-page.js (지금 고른 섹션의 시뮬레이션만) · 다른 과목은 예전 TBS 탭(renderTbs) 그대로
+const tbsHere = () => U().subj === "TCP" && U().tab === "tbs";
 function renderAll() {
   if (!host) return;
-  if (tbsHere() && U().tab === "tbs") { U().tab = "mcq"; U().tbsOn = true; }          // 예전에 TBS 탭을 보고 있었으면 새 메뉴로
-  if (tbsOn()) {
-    host.innerHTML = `<div class="row"><aside class="side" id="side"></aside><main class="main"><div class="card sheet"><div class="panel" id="tbsMain"></div></div></main></div>`;
-    renderSide();
-    $("tbsMain").addEventListener("change", e => { if (e.target.id === "mSec") selectSection(e.target.value); });
-    mountTbs($("tbsMain"), { side: renderSide, reset: renderAll, picker: secPicker, legacy: renderTbs });
-    return;
-  }
-  leaveTbs(renderSide); document.body.classList.remove("tbs-ws");
+  if (U().tbsOn) { U().tab = "tbs"; }                 // 잠깐 있던 왼쪽 TBS 메뉴를 보고 있었으면 TBS 탭으로
+  delete U().tbsOn;
+  if (!tbsHere()) { leaveTbs(); document.body.classList.remove("tbs-ws"); }
   host.innerHTML = `<div class="row">
     <aside class="side" id="side"></aside>
     <main class="main">
       <div class="card sheet">
-        <div class="tabs in" id="inTabs">${tabsNow().map(t => `<button type="button" data-tab="${t}" class="${U().tab === t ? "on" : ""}">${TAB_LABEL[t]}</button>`).join("")}
+        <div class="tabs in" id="inTabs">${C.TABS.map(t => `<button type="button" data-tab="${t}" class="${U().tab === t ? "on" : ""}">${TAB_LABEL[t]}</button>`).join("")}
           <button type="button" class="btn sm tabs-end" id="btnStats">통계</button></div>
         <div class="panel" id="pane"></div>
       </div>
@@ -102,7 +93,6 @@ function renderSide() {
   const el = $("side"); if (!el) return;
   const sj = U().subj, list = sectionsOf(sj), cur = curSec();
   const hiddenN = sectionsOf(sj, { withHidden: true }).filter(x => x.hidden).length;
-  const tbsAfter = list.some(s => s.id === "TCP4") ? "TCP4" : (list[list.length - 1] || {}).id;      // TCP 4 바로 아래 (TCP 4를 숨겼으면 맨 끝)
   const rows = list.map(s => {
     let sub, bar = "";
     if (!s.ready) sub = `<span class="sub">문제 없음${s.review ? ` · 검토 필요 ${s.review}` : ""}</span>`;
@@ -113,26 +103,23 @@ function renderSide() {
       sub = `<span class="sub">${s.total}문항 · ${esc(rn)} ${r.solved}/${s.total}${r.solved ? ` · ${r.acc}%` : ""}${s.review ? ` · 검토 필요 ${s.review} 제외` : ""}</span>`;
       bar = `<span class="track"><span class="fill" style="width:${Math.round(r.solved / s.total * 100)}%"></span></span>`;
     }
-    return `<div class="client ${s.id === cur && !tbsOn() ? "on" : ""}"><button type="button" class="pick" data-sec="${esc(s.id)}"><span class="nm">${esc(s.label)}</span>${sub}${bar}</button></div>${tbsHere() && s.id === tbsAfter ? sideTbs(tbsOn()) : ""}`;
+    return `<div class="client ${s.id === cur ? "on" : ""}"><button type="button" class="pick" data-sec="${esc(s.id)}"><span class="nm">${esc(s.label)}</span>${sub}${bar}</button></div>`;
   }).join("");
   el.innerHTML = `
     <div class="sgrp list"><div class="sec">${esc(sj)} 섹션</div>
-      <div class="clients">${rows || (tbsHere() ? sideTbs(tbsOn()) : `<div class="sub">아직 섹션이 없어요</div>`)}</div></div>
+      <div class="clients">${rows || `<div class="sub">아직 섹션이 없어요</div>`}</div></div>
     <div class="sgrp tools">
       <button type="button" class="btnp" id="btnData" title="문제를 붙여넣거나 JSON·Word 파일로 — 새 번호만 추가돼요">＋ 문제 등록</button>
       <button type="button" class="btn" id="btnBulk" title="ChatGPT 정리를 붙여넣으면 문제 원문·정답·해석·직독직해·단어·개념·출제의도·플래시카드를 번호대로 한 번에">📋 학습자료 통합 등록</button>
       ${hiddenN ? `<button type="button" class="lnk u" id="btnUnhide">숨긴 섹션 다시 보기 (${hiddenN})</button>` : ""}
     </div>`;
   el.querySelectorAll("[data-sec]").forEach(b => b.onclick = () => selectSection(b.dataset.sec));
-  el.querySelectorAll("[data-tbs]").forEach(b => b.onclick = () => goTbs(b.dataset.tbs));
   $("btnData").onclick = () => openRegister("mcq");
   $("btnBulk").onclick = () => openRegister("all");
   const uh = $("btnUnhide"); if (uh) uh.onclick = unhideSections;
 }
 
 function selectSection(id) {
-  if (id === "TBS") return goTbs("home");
-  if (tbsOn()) { U().tbsOn = false; U().sec[U().subj] = id; U().filter = "all"; resetPanels(); roundIdOf(id, true); save(); renderAll(); return; }
   U().sec[U().subj] = id; U().filter = "all"; resetPanels();
   roundIdOf(id, true); save(); renderSide(); renderPane();
 }
@@ -140,7 +127,7 @@ function selectSection(id) {
 function secPicker() {
   const list = sectionsOf(); if (!list.length) return "";
   const cur = curSec();
-  return `<label class="fld only-m">섹션 <select class="inp" id="mSec">${list.map(s => `<option value="${esc(s.id)}" ${s.id === cur && !tbsOn() ? "selected" : ""}>${esc(s.label)}${s.ready ? "" : " (문제 없음)"}</option>`).join("")}${tbsHere() ? `<option value="TBS" ${tbsOn() ? "selected" : ""}>TBS</option>` : ""}</select></label>`;
+  return `<label class="fld only-m">섹션 <select class="inp" id="mSec">${list.map(s => `<option value="${esc(s.id)}" ${s.id === cur ? "selected" : ""}>${esc(s.label)}${s.ready ? "" : " (문제 없음)"}</option>`).join("")}</select></label>`;
 }
 function firstHint() {
   const how = `왼쪽 <b>＋ 문제 등록</b>(붙여넣기·JSON·Word)이나 <b>📋 학습자료 통합 등록</b>(ChatGPT 정리 붙여넣기)으로 문제를 넣으면 나타나요.`;
@@ -153,7 +140,9 @@ function emptyBox(title, sub, up) {
 function renderPane() {
   flash = null;                                      // 다른 화면을 그리면 카드 공부는 끝
   const t = U().tab;
-  if (t === "summary") renderSummary(); else if (t === "tbs") renderTbs(); else if (t === "theory") renderTheory(); else if (t === "wordbook") renderWordbook(); else renderMcq();
+  if (!tbsHere()) { leaveTbs(); document.body.classList.remove("tbs-ws"); }
+  if (t === "summary") renderSummary(); else if (t === "tbs") { if (tbsHere()) mountTbs($("pane"), { unit: curSec(), label: secLabel(curSec()), reset: renderAll, picker: secPicker, legacy: renderTbs }); else renderTbs(); }
+ else if (t === "theory") renderTheory(); else if (t === "wordbook") renderWordbook(); else renderMcq();
 }
 
 /* ═════════ 총괄표 (섹션 문제별: 가장 최근 정답 · 해석 · 회독횟수 · 정답률 · 평균 풀이시간) ═════════

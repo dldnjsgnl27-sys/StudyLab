@@ -1,8 +1,8 @@
 /* StudyLab — TBS (style.css의 색·글꼴 변수를 그대로 씀) */
-/* 왼쪽 메뉴 */
-.tbs-sub { display: flex; flex-direction: column; margin: 0 0 4px 14px; border-left: 2px solid var(--line); }
-.tbs-sub button { border: none; background: none; text-align: left; padding: 7px 12px; font-size: 13.5px; color: var(--ink2); cursor: pointer; font-family: inherit; }
-.tbs-sub button:hover { background: #F7F9FC; } .tbs-sub button.on { color: var(--blue); font-weight: 700; box-shadow: -2px 0 0 var(--blue); }
+/* 안내 */
+.tbs-guide { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; font-size: calc(14px * var(--fs)); line-height: 1.75; } .gd h4 { margin: 20px 0 6px; font-size: 1.05em; } .gd h4:first-child { margin-top: 0; } .gd p { margin: 0 0 8px; } .gd ol, .gd ul { margin: 0 0 8px; padding-left: 22px; } .gd li { margin-bottom: 4px; } .gd table { border-collapse: collapse; margin: 6px 0 10px; } .gd td, .gd th { border: 1px solid var(--line); padding: 6px 12px; text-align: left; font-weight: 400; } .gd th { background: #F7F9FC; font-weight: 700; } .gd .g { color: var(--green); font-weight: 700; } .gd .rd { color: var(--err-fg); font-weight: 700; } .gd .y { background: #FFF8D6; border: 1px solid #C9D0DA; padding: 0 8px; }
+.tw-rule { font-size: calc(13px * var(--fs)); line-height: 1.6; color: var(--ink2); background: #F7F9FC; border-left: 3px solid var(--blue); padding: 8px 12px; margin: 0 0 12px; }
+body.tbs-ws #inTabs { display: none; }
 .tbs-body { display: flex; flex-direction: column; gap: 14px; }
 .tbs-mnav { gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .tbs-go { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 16px; }
@@ -37,7 +37,7 @@ table.tt { border-collapse: separate; border-spacing: 0; table-layout: fixed; wi
 .tt th { font-weight: 400; font-style: italic; color: var(--muted); background: #F7F9FC; text-align: center; font-size: 12px; } .tt thead th { position: sticky; top: 0; z-index: 3; padding: 4px; }
 .tt tr.hd td { background: #F7F9FC; font-weight: 700; text-align: center; vertical-align: bottom; } .tt tbody tr.hd:first-child td, .tt tbody tr.hd:first-child th { position: sticky; top: 27px; z-index: 2; }
 .tt td.r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } .tt td.gr { background: #E4E7EC; } .tt td.cal { background: #FAFBFC; color: var(--ink2); }
-.tt td.in { padding: 0; position: relative; background: #FFFEF6; min-width: 90px; } .tt td.in input[type=text], .tt td.in select { width: 100%; min-height: 38px; border: none; background: transparent; padding: 6px 8px; font: inherit; color: var(--ink); outline: none; } .tt td.in input.r { text-align: right; font-variant-numeric: tabular-nums; } .tt td.in input[type=checkbox] { width: 20px; height: 20px; margin: 9px; }
+.tt td.in { padding: 0; position: relative; background: #FFF8D6; min-width: 90px; } .tt td.in input[type=text], .tt td.in select { width: 100%; min-height: 38px; border: none; background: transparent; padding: 6px 8px; font: inherit; color: var(--ink); outline: none; } .tt td.in input.r { text-align: right; font-variant-numeric: tabular-nums; } .tt td.in input[type=checkbox] { width: 20px; height: 20px; margin: 9px; }
 .tt td.sel { box-shadow: inset 0 0 0 2px var(--blue); background: #fff; } .tt td.nan { box-shadow: inset 0 0 0 2px var(--err-fg); } .tt td.lk { background: var(--green-bg); }
 .tt .ro { display: block; padding: 8px 24px 8px 8px; min-height: 38px; } .tt .ro.r { text-align: right; font-variant-numeric: tabular-nums; } .tt .tm { position: absolute; right: 6px; top: 8px; font-weight: 700; } .tt [data-cell][tabindex] { cursor: pointer; }
 .tt td.g-ok { background: var(--green-bg); } .tt td.g-ok .tm { color: var(--green); } .tt td.g-bad { background: var(--err-bg); } .tt td.g-bad .tm { color: var(--err-fg); } .tt td.g-blank { background: var(--warn-bg); } .tt td.g-blank .tm { color: var(--warn-fg); } .tt td.g-pend { background: var(--gray-bg); }

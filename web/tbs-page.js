@@ -1,4 +1,4 @@
-// StudyLab — TBS 메뉴 (TCP 4 아래) — 홈 · 단원별 목록 · 오답노트 · 실전모의고사 · 관리(고치기·이력·파일)
+// StudyLab — TBS 탭 (TCP 1~4의 MCQ 옆) — 이 단원 문제 · 오답노트 · 실전모의고사 · 푸는 방법 · 관리(고치기·이력·파일)
 //   풀이 화면은 tbs-ws.js · 규칙은 tbs-core.js · 저장은 tbs-db.js · 회독은 기존 StudyLab 회독(store.rounds, section "TBS")을 그대로 씀
 import * as T from "./tbs-core.js";
 import * as DB from "./tbs-db.js";
@@ -6,11 +6,12 @@ import * as WS from "./tbs-ws.js";
 import { S, save } from "./store.js";
 import { newId, nextRoundName } from "./mcq-core.js";
 import { $, esc, toast, askConfirm, openModal, download } from "./ui.js";
+import { guideHtml, guideDlg } from "./tbs-guide.js";
 
 const D = DB.D, st = () => S.store, U = () => S.store.ui;
 let el = null, hooks = {};
-const V = () => { const u = U(); if (!u.tbs || typeof u.tbs !== "object") u.tbs = { view: "home" }; return u.tbs; };
-export const SUB = [["home", "TBS 홈"], ...T.UNITS, ["wrong", "오답노트"], ["mock", "실전모의고사"]];
+const V = () => { const u = U(); if (!u.tbs || typeof u.tbs !== "object") u.tbs = { view: "list" }; return u.tbs; };
+export const SUB = [["list", "문제"], ["wrong", "오답노트"], ["mock", "실전모의고사"], ["guide", "푸는 방법 · 정답 기준"]];
 const mmss = ms => { const s = Math.round((ms || 0) / 1000); return s ? `${Math.floor(s / 60)}분 ${String(s % 60).padStart(2, "0")}초` : "–"; };
 const pct = v => v == null ? "–" : Math.round(v) + "%";
 const date = x => new Date(x).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" });
@@ -20,25 +21,20 @@ const rounds = () => st().rounds.filter(r => r.section === "TBS").sort((a, b) =>
 function round(create) { const l = rounds(); let r = l.find(x => x.id === U().round.TBS) || l[l.length - 1]; if (!r && create) { r = { id: newId("r"), section: "TBS", name: "1회독", createdAt: Date.now() }; st().rounds.push(r); U().round.TBS = r.id; save(); } return r || { id: "", name: "1회독" }; }
 async function newRound() { const l = rounds(); if (!l.length) { round(true); return paint(); } if (!(await askConfirm("새 회독을 시작할까요?\n지난 회독 기록은 그대로 남아요.", "시작", false))) return; const r = { id: newId("r"), section: "TBS", name: nextRoundName(l), createdAt: Date.now() }; st().rounds.push(r); U().round.TBS = r.id; save(); paint(); toast(r.name + "을 시작해요"); }
 
-/* ───────── 왼쪽 메뉴 ───────── */
-export function sideTbs(on) {
-  const v = V().view, n = D.problems.length, rid = round().id, done = new Set(D.attempts.filter(a => a.kind === "main" && a.round_id === rid).map(a => a.problem_id)).size;
-  return `<div class="client tbs-m ${on ? "on" : ""}"><button type="button" class="pick" data-tbs="home"><span class="nm">TBS</span><span class="sub">${n ? `${n}문제 · ${esc(round().name)} ${done}/${n}` : D.state === "loading" ? "불러오는 중…" : "시뮬레이션"}</span>${n ? `<span class="track"><span class="fill" style="width:${Math.round(done / n * 100)}%"></span></span>` : ""}</button></div>
-    ${on ? `<div class="tbs-sub">${SUB.slice(1).map(([k, l]) => `<button type="button" data-tbs="${k}" class="${v === k ? "on" : ""}">${l}</button>`).join("")}</div>` : ""}`;
-}
-export function openView(v) { WS.closeWs(); V().view = v; V().pid = ""; save(); }
+export function openView(v) { WS.closeWs(); V().view = v; save(); }
 
-/* ───────── 틀 ───────── */
+/* ───────── 틀 ───────── h: { unit(지금 섹션), label, reset, picker, legacy } */
 export function mountTbs(e, h) {
-  el = e; hooks = h || {}; D.on = () => { if (el && el.isConnected && !WS.active()) { paint(); if (hooks.side) hooks.side(); } };
+  el = e; hooks = h || {}; D.on = () => { if (el && el.isConnected && !WS.active()) paint(); };
+  if (!SUB.some(x => x[0] === V().view) && V().view !== "legacy") V().view = "list";
   if (WS.active()) { frame(true); WS.rehost($("tbsBody")); return; }
   paint();
 }
-export function leaveTbs(side) { WS.closeWs(); el = null; D.on = side ? () => side() : null; }
+export function leaveTbs() { WS.closeWs(); if (el) { el.innerHTML = ""; el.id = "pane"; } el = null; D.on = null; }
 function frame(ws) {
-  document.body.classList.toggle("tbs-ws", !!ws);
-  el.innerHTML = ws ? `<div id="tbsBody"></div>` : `<div class="only-m tbs-mnav">${hooks.picker ? hooks.picker() : ""}<select class="inp" id="tbsNav">${SUB.map(([k, l]) => `<option value="${k}" ${V().view === k ? "selected" : ""}>${l}</option>`).join("")}</select></div><div id="tbsBody" class="tbs-body"></div>`;
-  const n = $("tbsNav"); if (n) n.onchange = () => { openView(n.value); paint(); };
+  document.body.classList.toggle("tbs-ws", !!ws); el.id = "pane";
+  el.innerHTML = ws ? `<div id="tbsBody"></div>` : `${hooks.picker ? hooks.picker() : ""}<div class="seg" id="tbsNav">${SUB.map(([k, l]) => `<button type="button" data-v="${k}" class="${V().view === k ? "on" : ""}">${l}</button>`).join("")}</div><div id="tbsBody" class="tbs-body"></div>`;
+  const n = $("tbsNav"); if (n) n.onclick = x => { const b = x.target.closest("[data-v]"); if (b) { openView(b.dataset.v); paint(); } };
 }
 const STATE = {
   loading: ["불러오는 중…", ""],
@@ -55,7 +51,7 @@ function paint() {
     b.innerHTML = `<div class="empty card"><b>${t}</b><div class="sub" style="margin-top:6px;line-height:1.7">${s}${D.info && D.state === "error" ? `<br>(${esc(D.info)})` : ""}</div><div class="bar" style="justify-content:center;margin-top:14px">${["error", "notable", "noaccess"].includes(D.state) ? `<button type="button" class="btnp" id="tRetry">다시 불러오기</button>` : ""}${imp ? `<button type="button" class="${D.state === "empty" ? "btnp" : "btn"}" id="tImp">${D.state === "empty" ? "파일 가져오기" : "로그인 없이 이 기기에서만 쓰기 (파일 가져오기)"}</button>` : ""}</div></div>${legacyBar()}`;
     if ($("tRetry")) $("tRetry").onclick = () => DB.load(); if ($("tImp")) $("tImp").onclick = importDlg; wireLegacy(); return;
   }
-  if (v === "home") home(b); else if (v === "wrong") wrong(b); else if (v === "mock") mock(b); else if (v === "legacy") { b.innerHTML = `<div class="bar"><button type="button" class="btn sm" id="lgBack">← TBS 홈</button><span class="sub">예전 TBS 탭에 올렸던 문제예요 (그대로 보존)</span></div><div id="pane" class="col-gap"></div>`; $("lgBack").onclick = () => { openView("home"); paint(); }; hooks.legacy(); } else unit(b, v);
+  if (v === "wrong") wrong(b); else if (v === "mock") mock(b); else if (v === "guide") b.innerHTML = `<div class="card tbs-guide">${guideHtml()}</div>`; else if (v === "legacy") { b.innerHTML = `<div class="bar"><button type="button" class="btn sm" id="lgBack">← 문제</button><span class="sub">예전 TBS 탭에 올렸던 문제예요 (그대로 보존)</span></div><div id="lgPane" class="col-gap"></div>`; $("lgBack").onclick = () => { openView("list"); paint(); }; el.id = ""; $("lgPane").id = "pane"; hooks.legacy(); } else list(b);
 }
 const legacyN = () => (st().tbs.TCP || []).length;
 const legacyBar = () => legacyN() ? `<div class="notice">예전 TBS 탭에 올린 문제 ${legacyN()}개가 있어요. <button type="button" class="lnk u" id="lgOpen">열기</button></div>` : "";
@@ -66,40 +62,40 @@ function wire(b) {
   b.onclick = e => {
     const x = e.target.closest("[data-act]"); if (!x || x.tagName === "SELECT") return; const a = x.dataset.act, id = x.dataset.id;
     if (a === "learn" || a === "real" || a === "review") openProblem(id, a); else if (a === "var") startVariant(id); else if (a === "newround") newRound(); else if (a === "flush") DB.flush().then(n => { toast(n ? `${n}개를 채점했어요` : "아직 서버에 연결이 안 돼요"); paint(); });
-    else if (a === "fav") { if (st().fav[id]) delete st().fav[id]; else st().fav[id] = true; save(); x.classList.toggle("on"); x.textContent = st().fav[id] ? "★" : "☆"; } else if (a === "view") { openView(x.dataset.v); paint(); if (hooks.side) hooks.side(); } else if (a === "admin") adminDlg(); else if (a === "edit") editor(id);
+    else if (a === "fav") { if (st().fav[id]) delete st().fav[id]; else st().fav[id] = true; save(); x.classList.toggle("on"); x.textContent = st().fav[id] ? "★" : "☆"; } else if (a === "view") { openView(x.dataset.v); paint(); if (hooks.side) hooks.side(); } else if (a === "guide") guideDlg(); else if (a === "guideOk") { V().guideOk = true; save(); paint(); } else if (a === "admin") adminDlg(); else if (a === "edit") editor(id);
   };
   b.addEventListener("change", e => { if (e.target.dataset.act === "round") { U().round.TBS = e.target.value; save(); paint(); if (hooks.side) hooks.side(); } }); wireLegacy();
 }
 
-/* ───────── 홈 ───────── */
-function home(b) {
-  const r = round(), h = T.homeStats(D.problems, D.attempts, r.id), last = D.problems.find(p => p.id === V().last), wr = D.problems.filter(p => { const s = T.problemStats(D.attempts, p.id); return s.n && s.lastScore < 100; }).sort((a, c) => T.problemStats(D.attempts, a.id).lastScore - T.problemStats(D.attempts, c.id).lastScore), next = last || D.problems.find(p => !T.problemStats(D.attempts, p.id).n) || D.problems[0], box = (l, v, s, w) => `<div class="sum-box"><span class="sub">${l}</span><b>${v}</b><span class="sub">${s || "&nbsp;"}</span>${w != null ? `<span class="track"><span class="fill" style="width:${w}%"></span></span>` : ""}</div>`;
-  const rp = Math.round(h.round / h.total * 100);
-  b.innerHTML = `${banner()}<div class="bar"><span class="sec">TCP 시뮬레이션(TBS)</span>${roundBar()}<span class="grow"></span>${D.role === "admin" ? `<button type="button" class="btn sm" data-act="admin">관리</button>` : ""}</div>
-    <div class="sum-top">${box("전체 문제", h.total, `입력칸 ${D.problems.reduce((t, p) => t + (p.pub.nCells || 0), 0)}개`)}${box("풀이 완료", h.done, "한 번이라도 제출")}${box("미풀이", h.left)}${box("최초 정답률", pct(h.first), "처음 제출 평균 · 학습용")}${box("최근 정답률", pct(h.last), "마지막 제출 평균 · 학습용")}${box("평균 풀이 시간", mmss(h.avgMs), "문제당")}${box("회독 진행률 · " + esc(r.name), rp + "%", `${h.round} / ${h.total}문제`, rp)}</div>
-    <div class="card tbs-go"><div><span class="sub">마지막 학습 위치</span><div><b>${last ? esc(last.id) : "아직 없음"}</b> ${last ? esc(last.pub.title) : ""}</div></div><span class="grow"></span><button type="button" class="btnp" data-act="${V().lastMode || "learn"}" data-id="${next.id}">${last ? "이어서 풀기" : "첫 문제 시작"}</button><button type="button" class="btn" ${wr.length ? `data-act="real" data-id="${wr[0].id}"` : `disabled title="틀린 문제가 없어요"`}>오답 다시 풀기${wr.length ? ` (${wr.length})` : ""}</button></div>
-    <div class="scroll sum-table"><table class="tb"><thead><tr><th>단원</th><th class="r">문제</th><th class="r">풀이 완료</th><th class="r">이 회독</th><th class="r">최초</th><th class="r">최근</th><th class="r">평균 시간</th></tr></thead><tbody>${T.UNITS.map(([k, l]) => { const p = D.problems.filter(x => x.unit === k), s = T.homeStats(p, D.attempts, r.id); return `<tr><td><button type="button" class="lnk u qlink" data-act="view" data-v="${k}">${l}</button></td><td class="r">${s.total}</td><td class="r">${s.done}</td><td class="r">${s.round}</td><td class="r">${pct(s.first)}</td><td class="r">${pct(s.last)}</td><td class="r">${mmss(s.avgMs)}</td></tr>`; }).join("")}</tbody></table></div>${legacyBar()}`;
+/* ───────── 이 단원 문제 ───────── */
+function list(b) {
+  const l = D.problems.filter(p => p.unit === hooks.unit), r = round(), adm = D.role === "admin" ? `<span class="grow"></span><button type="button" class="btn sm" data-act="admin">관리</button>` : "";
+  if (!l.length) { b.innerHTML = `${banner()}<div class="bar">${adm}</div><div class="empty card">${esc(hooks.label || "이 섹션")}에는 TBS 문제가 없어요.<div class="sub" style="margin-top:6px">교재 TBS는 TCP 1 · 2 · 3 · 4에 있어요.</div></div>${legacyBar()}`; return wire(b); }
+  const h = T.homeStats(l, D.attempts, r.id), last = l.find(p => p.id === (V().lastBy || {})[hooks.unit]), sc = p => T.problemStats(D.attempts, p.id), wr = l.filter(p => sc(p).n && sc(p).lastScore < 100).sort((a, c) => sc(a).lastScore - sc(c).lastScore), next = last || l.find(p => !sc(p).n) || l[0], rp = Math.round(h.round / h.total * 100);
+  const box = (t, v, s, w) => `<div class="sum-box"><span class="sub">${t}</span><b>${v}</b><span class="sub">${s || "&nbsp;"}</span>${w != null ? `<span class="track"><span class="fill" style="width:${w}%"></span></span>` : ""}</div>`;
+  b.innerHTML = `${banner()}${V().guideOk ? "" : `<div class="card tbs-guide">${guideHtml(true)}<div class="bar"><button type="button" class="btnp" data-act="guideOk">알겠어요</button><button type="button" class="btn" data-act="view" data-v="guide">정답 기준까지 자세히</button></div></div>`}
+    <div class="bar"><span class="sec">${esc(hooks.label || "")} TBS</span><span class="sub">${l.length}문제</span>${roundBar()}${adm}</div>
+    <div class="card tbs-go"><div><span class="sub">${last ? "마지막 학습 위치" : "처음이면 여기부터"}</span><div><b>${esc(next.id)}</b> ${esc(next.pub.title)}</div></div><span class="grow"></span><button type="button" class="btnp" data-act="${last ? V().lastMode || "learn" : "learn"}" data-id="${next.id}">${last ? "이어서 풀기" : "개념 보고 시작"}</button><button type="button" class="btn" ${wr.length ? `data-act="real" data-id="${wr[0].id}"` : `disabled title="틀린 문제가 없어요"`}>오답 다시 풀기${wr.length ? ` (${wr.length})` : ""}</button></div>
+    ${listTable(l)}
+    <div class="sum-top">${box("풀이 완료", `${h.done}/${h.total}`, `미풀이 ${h.left}문제`)}${box("최초 정답률", pct(h.first), "처음 제출 평균 · 학습용")}${box("최근 정답률", pct(h.last), "마지막 제출 평균 · 학습용")}${box("평균 풀이 시간", mmss(h.avgMs), "문제당")}${box("회독 진행률 · " + esc(r.name), rp + "%", `${h.round} / ${h.total}문제`, rp)}</div>${legacyBar()}`;
   wire(b);
 }
 
-/* ───────── 단원 목록 ───────── */
 function rowHtml(p) {
   const s = T.problemStats(D.attempts, p.id), rid = round().id, now = (s.all || []).find(a => a.kind === "main" && a.round_id === rid), dr = D.drafts[p.id], ing = dr && dr.ans && Object.keys(dr.ans).length;
   return `<tr><td><button type="button" class="icon fav ${st().fav[p.id] ? "on" : ""}" data-act="fav" data-id="${p.id}" title="즐겨찾기">${st().fav[p.id] ? "★" : "☆"}</button></td><td><button type="button" class="lnk u qlink" data-act="${s.n ? "real" : "learn"}" data-id="${p.id}">${esc(p.id)}</button><div class="sub">${esc(p.pub.tbs)}</div></td><td class="wrap">${esc(p.pub.title)}${dr && dr.flag ? ` <span class="chip warn">⚑ 표시</span>` : ""}${ing ? ` <span class="chip gray">쓰던 답 있음</span>` : ""}<div class="sub">${esc((p.pub.tags || []).join(" · "))}</div></td><td class="r">${p.pub.exhibits.length}</td><td class="r">${p.pub.nCells}</td><td class="r">${now ? pct(now.score) : "–"}</td><td class="r">${pct(s.firstScore)}</td><td class="r">${pct(s.lastScore)}</td><td class="r">${mmss(s.avgMs)}</td>
     <td class="acts"><button type="button" class="btn sm" data-act="learn" data-id="${p.id}">개념학습</button><button type="button" class="btnp sm" data-act="real" data-id="${p.id}">실전</button><button type="button" class="btn sm" data-act="review" data-id="${p.id}" ${s.n ? "" : `disabled title="제출한 뒤에 볼 수 있어요"`}>복습</button>${s.n && p.hasGen !== false ? `<button type="button" class="btn sm" data-act="var" data-id="${p.id}" title="숫자를 바꾼 문제로 연습">변형</button>` : ""}</td></tr>`;
 }
 const listTable = l => `<div class="scroll sum-table tbs-list"><table class="tb"><thead><tr><th></th><th>번호</th><th>문제</th><th class="r">자료</th><th class="r">칸</th><th class="r">이 회독</th><th class="r">최초</th><th class="r">최근</th><th class="r">평균 시간</th><th></th></tr></thead><tbody>${l.map(rowHtml).join("")}</tbody></table></div>`;
-function unit(b, u) { const l = D.problems.filter(p => p.unit === u); b.innerHTML = `${banner()}<div class="bar"><span class="sec">${esc((T.UNITS.find(x => x[0] === u) || [])[1] || u)} TBS</span><span class="sub">${l.length}문제</span>${roundBar()}</div>${listTable(l)}`; wire(b); }
-
 /* ───────── 문제 열기 ───────── */
 async function openProblem(id, mode, opt) {
   opt = opt || {}; const p = D.problems.find(x => x.id === id); if (!p) return; const r = round(true), all = D.attempts.filter(a => a.problem_id === id && a.kind !== "variant");
   const att = mode === "review" ? all.slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0] : null; if (mode === "review" && !att) mode = "learn";
   if (opt.clear || opt.lock) { const d = D.drafts[id] || {}; WS.closeWs(); DB.saveDraft(id, Object.assign({}, d, { ans: opt.lock ? opt.lock.ans : {}, elapsed: 0 })); }
-  Object.assign(V(), { last: id, lastMode: mode === "review" ? "real" : mode }); if (p.unit !== V().view && !["home", "wrong"].includes(V().view)) V().view = p.unit; save(); frame(true);
+  Object.assign(V(), { last: id, lastBy: Object.assign({}, V().lastBy, { [p.unit]: id }), lastMode: mode === "review" ? "real" : mode }); save(); frame(true);
   const kind = all.some(a => a.kind === "main" && a.round_id === r.id) ? "retry" : "main";
   await WS.openWs($("tbsBody"), { p, mode, kind, round: r, attempt: att, lock: opt.lock, hooks: {
-    exit: back, nav: d => { const l = D.problems, i = l.findIndex(x => x.id === id) + d; if (!l[i]) return toast(d > 0 ? "마지막 문제예요" : "첫 문제예요"); openProblem(l[i].id, mode === "review" ? "real" : mode); },
+    exit: back, nav: d => { const l = D.problems.filter(x => x.unit === p.unit), i = l.findIndex(x => x.id === id) + d; if (!l[i]) return toast(d > 0 ? "이 단원의 마지막 문제예요" : "이 단원의 첫 문제예요"); openProblem(l[i].id, mode === "review" ? "real" : mode); },
     done: () => { if (hooks.side) hooks.side(); }, again: (m, o) => openProblem(id, m, o), canVariant: () => true, variant: () => startVariant(id) } });
 }
 function back() { WS.closeWs(); if (hooks.reset) hooks.reset(); else paint(); }
@@ -111,8 +107,9 @@ async function startVariant(id) {
 }
 
 /* ───────── 오답노트 ───────── */
-let F = { unit: "", tag: "", err: "", round: "", score: "", only: "wrong" };
+let F = { unit: null, tag: "", err: "", round: "", score: "", only: "wrong" };
 function wrong(b) {
+  if (F.sec !== hooks.unit) { F.sec = hooks.unit; F.unit = hooks.unit || ""; }                  // 처음엔 지금 단원만 — 「전체」로 바꾸면 모든 단원
   const tags = [...new Set(D.problems.flatMap(p => p.pub.tags || []))].sort(), sel = (k, l, o) => `<label class="fld">${l} <select class="inp sm" data-f="${k}"><option value="">전체</option>${o.map(([v, t]) => `<option value="${esc(v)}" ${F[k] === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
   const mine = p => D.attempts.filter(a => a.problem_id === p.id && a.kind !== "variant" && (!F.round || a.round_id === F.round)).sort((a, c) => new Date(a.created_at) - new Date(c.created_at));
   const l = D.problems.map(p => { const at = mine(p), last = at.filter(a => a.kind !== "retry").pop() || at[at.length - 1], errs = Object.values(Object.assign({}, ...at.map(a => (a.meta || {}).err || {}))); return { p, at, last, errs, bad: last ? Object.entries(last.result.cells || {}).filter(([, v]) => v === "bad" || v === "blank").map(([k]) => k) : [] }; }).filter(x => (!F.unit || x.p.unit === F.unit) && (!F.tag || (x.p.pub.tags || []).includes(F.tag)) && (!F.err || x.errs.includes(F.err)) && (F.only === "new" ? !x.last : F.only === "fav" ? st().fav[x.p.id] : F.only === "all" ? true : x.bad.length) && (!F.score || (x.last && (F.score === "50" ? x.last.score < 50 : F.score === "80" ? x.last.score >= 50 && x.last.score < 80 : x.last.score >= 80))));

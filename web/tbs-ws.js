@@ -7,6 +7,7 @@ import * as DB from "./tbs-db.js";
 import { S, save } from "./store.js";
 import { newId } from "./mcq-core.js";
 import { $, esc, toast, askConfirm } from "./ui.js";
+import { guideDlg } from "./tbs-guide.js";
 
 let W = null, host = null, tick = null, saveT = null;
 export const active = () => !!W;
@@ -57,7 +58,7 @@ function render() {
       ${W.mock || W.variant ? "" : `<span class="seg tw-mode">${[["learn", "개념학습"], ["real", "실전"], ["review", "복습"]].map(([k, l]) => `<button type="button" data-mode="${k}" class="${(done ? "review" : W.mode) === k ? "on" : ""}" ${k === "review" && !hist.length ? `disabled title="제출한 뒤에 볼 수 있어요"` : ""}>${l}</button>`).join("")}</span>`}
       <span class="grow"></span><span class="sub" id="twSaved"></span>
       <button type="button" class="btn sm ${W.flag ? "tw-flag" : ""}" data-a="flag" title="나중에 다시 볼 문제로 표시">${W.flag ? "⚑ 표시됨" : "⚐ 표시"}</button>
-      <button type="button" class="btn sm" data-a="fs-" title="글자 작게">가−</button><button type="button" class="btn sm" data-a="fs+" title="글자 크게">가＋</button><button type="button" class="btn sm" data-a="calc">계산기</button>
+      <button type="button" class="btn sm" data-a="guide" title="푸는 방법과 정답 기준">푸는 방법</button><button type="button" class="btn sm" data-a="fs-" title="글자 작게">가−</button><button type="button" class="btn sm" data-a="fs+" title="글자 크게">가＋</button><button type="button" class="btn sm" data-a="calc">계산기</button>
       <button type="button" class="btn sm ${W.hlOn ? "tw-hlon" : ""}" data-a="hl" title="켜고 글자를 끌면 칠해져요 · 칠한 곳을 누르면 지워져요">형광펜</button>
       ${nEx > 1 ? `<button type="button" class="btn sm" data-a="tile" title="자료를 모두 창으로 띄워 나란히">자료 나란히</button>` : ""}
       ${done || W.mode === "review" ? "" : `<button type="button" class="btn sm" data-a="reset">초기화</button>`}
@@ -90,6 +91,7 @@ async function topClick(e) {
   if (a === "mock") { keep(true); return W.mock.end(); }
   if (a === "flag") { W.flag = !W.flag; b.classList.toggle("tw-flag", W.flag); b.textContent = W.flag ? "⚑ 표시됨" : "⚐ 표시"; if (W.mode === "review") DB.saveDraft(W.did, Object.assign({}, DB.D.drafts[W.did] || {}, { flag: W.flag })); return keep(); }
   if (a === "fs-" || a === "fs+") { const u = S.store.ui, F = [0.9, 1, 1.12, 1.25, 1.4], n = Math.max(0, Math.min(4, (Number.isInteger(u.fs) ? u.fs : 2) + (a === "fs+" ? 1 : -1))); u.fs = n; document.documentElement.style.setProperty("--fs", F[n]); return save(); }
+  if (a === "guide") return guideDlg();
   if (a === "calc") return openCalc(); if (a === "tile") return tile(); if (a === "submit") return doSubmit();
   if (a === "hl") { W.hlOn = !W.hlOn; b.classList.toggle("tw-hlon", W.hlOn); document.querySelectorAll("[data-hl]").forEach(x => x.classList.toggle("hl-on", W.hlOn)); return; }
   if (a === "reset") { if (await askConfirm("입력한 답을 모두 지울까요?\n메모·계산표·형광펜은 그대로 둬요.", "답 지우기")) { const l = W.lock ? W.lock.ans : {}; W.ans = Object.assign({}, l); keep(); drawQ(); } }
@@ -99,9 +101,16 @@ async function topClick(e) {
 const para = t => /^• /.test(t) ? `<p class="li">${esc(t.slice(2))}</p>` : `<p>${esc(t)}</p>`;
 function drawQ() {
   const el = $("twQ"), p = W.pub;
-  el.innerHTML = `<div class="tw-stem" data-hl="Q">${p.stem.map(para).join("")}</div>${p.tables.map((tb, i) => `${tb.instr ? `<p class="tw-instr">${esc(tb.instr)}</p>` : ""}<div class="tw-scroll">${tableHtml(tb, i)}</div>`).join("")}
+  el.innerHTML = `<div class="tw-stem" data-hl="Q">${p.stem.map(para).join("")}</div>${solving() && !W.mock ? ruleBar(p) : ""}${p.tables.map((tb, i) => `${tb.instr ? `<p class="tw-instr">${esc(tb.instr)}</p>` : ""}<div class="tw-scroll">${tableHtml(tb, i)}</div>`).join("")}
     ${(p.pages || []).length && !W.variant ? `<div class="bar tw-src"><button type="button" class="lnk u sub" data-orig>교재 원본 쪽 보기 (${p.pages.join(", ")}쪽)</button></div>` : ""}`;
   wireTables(el); wireHl(el); calc(); const o = el.querySelector("[data-orig]"); if (o) o.onclick = () => openOriginal(p.pages, p.id + " 원본");
+}
+// 이 문제의 입력 규칙: 영문 지시사항에서 찾아 한국어로 (개념학습 모드에서만 — 실전은 영문을 직접 읽는 연습)
+function ruleBar(p) {
+  const s = p.stem.join(" ") + p.tables.map(t => t.instr || "").join(" "), r = ["노란 칸만 채워요"], neg = /as negative|as negatives/i.test(s), kinds = T.inputCells(p).map(c => c.kind);
+  if (W.mode !== "learn") return `<div class="tw-rule">노란 칸을 채우고 <b>제출</b>을 누르면 칸마다 채점돼요. 입력 규칙(부호·0)은 영문 지시사항에 있어요.</div>`;
+  if (kinds.includes("select")) r.push("목록이 나오는 칸은 하나를 골라요"); if (neg) r.push("이익·소득은 양수, 손실·공제는 음수(−5000 또는 (5,000))"); else if (/positive/i.test(s)) r.push("모든 금액을 양수로 써요"); if (/enter a zero/i.test(s)) r.push("0이 답이면 비우지 말고 0을 써요"); if (/nearest dollar/i.test(s)) r.push("달러 단위로 반올림해요"); if (p.tables.some(t => T.tableCells(t).some(c => c.type === "calc"))) r.push("회색 글씨 합계는 저절로 계산돼요");
+  return `<div class="tw-rule"><b>이 문제 입력 규칙</b> ${r.map(esc).join(" · ")}</div>`;
 }
 const isNumTxt = t => /^\s*-?\$?\s*\(?\$?\s*[\d,]+(\.\d+)?\)?%?\s*$/.test(t);
 function tableHtml(tb, ti) {

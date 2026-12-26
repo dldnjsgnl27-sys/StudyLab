@@ -104,7 +104,7 @@ async function send(p) {
 }
 export async function flush() {
   if (!user) return 0; let n = 0; const box = await localRows("outbox").catch(() => ({}));
-  for (const id in box) { try { await send(box[id]); n++; } catch (e) { if (errKind(e) === "error") { retryLater(); break; } } }
+  for (const id in box) { try { await send(box[id]); n++; const q = box[id].problem_id, d = D.drafts[q]; if (d && JSON.stringify(d.ans || {}) === JSON.stringify(box[id].answers)) saveDraft(q, Object.assign({}, d, { ans: {}, elapsed: 0 })); } catch (e) { if (errKind(e) === "error") { retryLater(); break; } } }
   D.pending = Math.max(0, Object.keys(box).length - n); if (n) emit(); return n;
 }
 // 복습용 정답·해설 (제출한 적이 있는 문제만)
