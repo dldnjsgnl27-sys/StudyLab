@@ -26,7 +26,7 @@
 | `web/config.js` | Supabase 주소·**publishable 키만** (비면 동기화 안 보임, 이 기기에만 저장) |
 | `supabase/002_grants.sql` | 「permission denied for table study_state」 고치기 — 2026-05-30 이후 만든 Supabase 프로젝트는 표에 GRANT가 따로 필요(RLS만으론 안 됨) · authenticated에만 select·insert·update(이력은 select) · anon 없음 · 정책은 로그인한 본인 줄만 |
 | `supabase/001_study_state.sql` | 동기화 표 + 본인만(RLS) + 이력 보관 `study_state_history`(10분마다 한 벌, main 60·data 10) — StudyLab 전용 새 프로젝트 SQL Editor에서 Run |
-| `web/tbs-page.js` · `web/tbs-ws.js` · `web/tbs-db.js` · `web/tbs-core.js` · `web/tbs.css` | **TBS 시뮬레이션** (2026-12-26 · TCP만, 왼쪽 메뉴 TCP 4 바로 아래 · 안쪽 TBS 탭은 TCP에서 뺌, REG·AUD·FAR은 예전 탭 그대로) — 홈·단원별·오답노트·실전모의고사 · 풀이 화면(개념학습/실전/복습, 자료 창, 계산기, 계산표, 형광펜, 셀별 채점·해설, 최초/연쇄 오류, 변형 문제) · 관리(고치기·이력·JSON) · 진행 기록은 `TBS_PROGRESS.md` |
+| `web/tbs-page.js` · `web/tbs-ws.js` · `web/tbs-db.js` · `web/tbs-core.js` · `web/tbs.css` | **TBS 시뮬레이션** (2026-12-26 · TCP 1~4의 MCQ 옆 「TBS」 탭 = 그 단원 문제만, REG·AUD·FAR은 예전 탭 그대로) — 문제·오답노트·실전모의고사·푸는 방법(`web/tbs-guide.js`) · 풀이 화면(개념학습/실전/복습, 자료 창, 계산기, 계산표, 형광펜, 셀별 채점·해설, 최초/연쇄 오류, 변형 문제) · 관리(고치기·이력·JSON) · 진행 기록은 `TBS_PROGRESS.md` |
 | `supabase/003_tbs.sql` | TBS 표·권한·서버 채점 — 교재 문제·정답은 이 표에만(비공개). 정답표는 제출 뒤 함수로만 받음 |
 | `web/ui.js` | 알림·확인창·모달 |
 | `web/demo-data.js` | 주소 끝 `?demo=1` → 샘플 문제로 화면만 (저장 안 함) |
