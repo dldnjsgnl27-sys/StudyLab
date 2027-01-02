@@ -64,55 +64,6 @@ function selectRound(id) {
   if (q) U().q[sec] = q.qid;
   resetPanels(); save(); renderSide(); renderMcq();
 }
-function startPart(from, to) {
-  const section = curSec(), range = { from, to };
-  if (![from, to].every(n => Number.isSafeInteger(n) && n > 0) || from > to)
-    return "시작과 끝 번호를 1 이상의 정수로 순서대로 입력하세요.";
-  const items = bank(section).filter(q => inRange(q, { range }));
-  if (!items.some(q => q.n === from) || !items.some(q => q.n === to))
-    return "시작과 끝에는 풀이 가능한 문제 번호를 입력하세요.";
-  const serial = roundsOf(section).filter(r => r.range?.from === from && r.range.to === to).length + 1;
-  const name = "부분 " + from + "~" + to + "번 · " + serial + "회";
-  const id = C.newId("r");
-  st().rounds.push({ id, section, range, name, createdAt: Date.now() });
-  selectRound(id);
-  toast(name + " · " + items.length + "문항을 시작해요");
-}
-function openPart() {
-  const sec = curSec(), items = bank(sec);
-  if (!items.length) return;
-  const min = Math.min(...items.map(q => q.n)), max = Math.max(...items.map(q => q.n));
-  const current = roundsOf(sec).find(r => r.id === curRound())?.range;
-  const m = openModal("부분회독 · " + secLabel(sec), `
-    <form id="partForm" novalidate>
-      <p class="sub">기존 회독을 보존하고 선택한 번호만 미풀이로 시작해요. 회독 목록에서 언제든 돌아갈 수 있어요.</p>
-      <div class="bar">
-        <label class="fld">시작 번호 <input id="partFrom" class="inp" type="number" min="1" inputmode="numeric" style="width:90px" value="${current?.from ?? min}"></label>
-        <label class="fld">끝 번호 <input id="partTo" class="inp" type="number" min="1" inputmode="numeric" style="width:90px" placeholder="${max}" value="${current?.to ?? ""}"></label>
-      </div>
-      <p class="sub" id="partInfo" role="status"></p>
-      <button class="btnp" type="submit">부분회독 시작</button>
-    </form>`, { width: 500 });
-  const f = $("partForm"), a = $("partFrom"), b = $("partTo"), info = $("partInfo");
-  f.oninput = () => {
-    const n = items.filter(q => q.n >= a.valueAsNumber && q.n <= b.valueAsNumber).length;
-    info.textContent = "등록 범위 " + min + "~" + max + "번 · " + (b.value ? "선택 " + n + "문항" : "끝 번호까지 포함해요");
-  };
-  f.onsubmit = e => {
-    e.preventDefault();
-    if (curSec() !== sec) return m.close();
-    const error = startPart(a.valueAsNumber, b.valueAsNumber);
-    if (error) info.textContent = error;
-    else m.close();
-  };
-  f.oninput(); b.focus(); b.select();
-}
-function nextStudyRound() {
-  const part = roundsOf().find(r => r.id === curRound())?.range;
-  if (!part) return addRound();
-  const error = startPart(part.from, part.to);
-  if (error) toast(error);
-}
 const aKey = qid => curRound() + "::" + qid;
 const attemptOf = qid => { const r = curRound(); return r ? st().attempts[r + "::" + qid] : undefined; };
 const retryOf = qid => { const r = curRound(); return r ? st().retry[r + "::" + qid] : undefined; };
@@ -271,14 +222,12 @@ function renderMcq() {
   const pane = $("pane"); if (!pane) return;
   const sec = curSec();
   if (!sec) { pane.innerHTML = emptyBox(`${esc(U().subj)}에 아직 섹션이 없어요.`, firstHint(), true); qStart = 0; return; }
-  const ready = bank().length > 0, rid = curRound(), rs = roundsOf();
+  const ready = bank().length > 0, rid = curRound();
   pane.innerHTML = `${secPicker()}
     <div class="bar">
       <label class="fld">회독 <select class="inp" id="roundSel" ${ready ? "" : "disabled"}></select></label>
       <button type="button" class="btn" id="btnAddRound" ${ready ? "" : "disabled"}>＋ 새 회독</button>
-      <button type="button" class="btn" id="btnPartRound" ${ready ? "" : "disabled"}>부분회독</button>
       <button type="button" class="btn" id="btnResetRound" ${rid ? "" : "disabled"}>회독 초기화</button>
-      <button type="button" class="btn" id="btnDelRound" ${rs.length > 1 && (rs.find(r => r.id === rid)?.range || rs.filter(r => !r.range).length > 1) ? "" : `disabled title="전체 회독은 하나 이상 남겨 주세요"`}>회독 삭제</button>
       <button type="button" class="lnk u grow" id="btnHideSec" title="목록에서만 숨겨요 — 문제·학습기록은 그대로이고 「숨긴 섹션 다시 보기」로 되돌려요">섹션 숨기기</button>
     </div>
     <div class="summary" id="statsBar"></div>
@@ -286,10 +235,8 @@ function renderMcq() {
     <div id="qView"></div>`;
   fillRoundSel();
   $("roundSel").onchange = e => selectRound(e.target.value);
-  $("btnPartRound").onclick = openPart;
   $("btnAddRound").onclick = addRound;
   $("btnResetRound").onclick = resetRound;
-  $("btnDelRound").onclick = delRound;
   $("btnHideSec").onclick = hideSection;
   $("filterChips").querySelectorAll("[data-f]").forEach(b => b.onclick = () => setFilter(b.dataset.f));
   renderQuestion();
@@ -344,7 +291,7 @@ function renderQuestion() {
     if (U().filter === "wrong") {
       view.innerHTML = `<div class="empty card">🎉 이 회독에서 다시 풀 오답이 없어요.<div class="sub" style="margin-top:6px">다 맞혔거나 아직 오답이 없어요.</div>
         <div class="bar" style="justify-content:center;margin-top:14px"><button type="button" class="btnp" id="eNext">＋ 다음 회독 시작</button><button type="button" class="btn" id="eAll">전체 문제로</button></div></div>`;
-      $("eNext").onclick = nextStudyRound; $("eAll").onclick = () => setFilter("all");
+      $("eNext").onclick = addRound; $("eAll").onclick = () => setFilter("all");
     } else view.innerHTML = emptyBox("이 조건에 해당하는 문제가 없어요.", "필터를 바꿔 보세요.");
     qStart = 0; return;
   }
@@ -406,7 +353,7 @@ function renderQuestion() {
       </div>
     </div>`;
   const bw = $("bWrong"); if (bw) bw.onclick = () => setFilter("wrong");
-  const bn = $("bNext"); if (bn) bn.onclick = nextStudyRound;
+  const bn = $("bNext"); if (bn) bn.onclick = addRound;
   $("choices").onclick = e => { const b = e.target.closest("[data-choice]"); if (b) answer(b.dataset.choice); };
   $("btnKnown").onclick = e => { const b = e.currentTarget; if (st().known[q.qid]) delete st().known[q.qid]; else st().known[q.qid] = true; save(); b.classList.toggle("on", !!st().known[q.qid]); b.textContent = st().known[q.qid] ? "✅" : "✓"; };
   $("btnFav").onclick = e => { const b = e.currentTarget; if (st().fav[q.qid]) delete st().fav[q.qid]; else st().fav[q.qid] = true; save(); b.classList.toggle("on", !!st().fav[q.qid]); b.textContent = st().fav[q.qid] ? "★" : "☆"; };
@@ -599,23 +546,78 @@ function addRound() {
   const list = getList(); if (list.length) U().q[sec] = list[0].qid;
   resetPanels(); save(); renderSide(); renderMcq(); toast(name + "을 시작해요");
 }
-async function resetRound() {
-  const sec = curSec(), rid = roundIdOf(sec, false); const r = st().rounds.find(x => x.id === rid); if (!r) return;
-  if (!(await askConfirm(`「${r.name}」의 풀이 기록(정오답·시간)을 지울까요?\n회독 자체는 남아요.`, "초기화"))) return;
-  for (const k of ["attempts", "retry"]) Object.keys(st()[k]).forEach(key => { if (key.startsWith(r.id + "::")) delete st()[k][key]; });
-  U().filter = "all"; const b = getList(); if (b.length) U().q[sec] = b[0].qid;
-  resetPanels(); save(); renderSide(); renderMcq(); toast("이 회독을 초기화했어요");
+// 초기화는 선택한 회독의 풀이·재도전 기록만 대상으로 한다.
+function resetTargets(items, rid, range) {
+  let list = items;
+  if (range) {
+    const { from, to } = range;
+    if (![from, to].every(n => Number.isSafeInteger(n) && n > 0) || from > to)
+      return { error: "시작과 끝 번호를 1 이상의 정수로 순서대로 입력하세요." };
+    list = items.filter(q => q.n >= from && q.n <= to);
+    if (!list.some(q => q.n === from) || !list.some(q => q.n === to))
+      return { error: "현재 회독에 있는 문제 번호를 입력하세요." };
+  }
+  const prefix = rid + "::";
+  const keys = range ? list.map(q => prefix + q.qid) :
+    [...new Set([...Object.keys(st().attempts), ...Object.keys(st().retry)])].filter(k => k.startsWith(prefix));
+  return { first: list[0], keys: keys.filter(k => st().attempts[k] || st().retry[k]) };
 }
-async function delRound() {
-  const sec = curSec(), rs = roundsOf(sec);
-  if (rs.length <= 1) { toast("회독은 최소 1개 있어야 해요"); return; }
-  const r = rs.find(x => x.id === roundIdOf(sec, false)); if (!r) return;
-  if (!r.range && rs.every(x => x === r || x.range)) { toast("전체 회독은 하나 이상 남겨 주세요"); return; }
-  if (!(await askConfirm(`「${r.name}」을(를) 삭제할까요?\n이 회독의 정오답·시간 기록이 사라져요.`, "삭제"))) return;
-  for (const k of ["attempts", "retry"]) Object.keys(st()[k]).forEach(key => { if (key.startsWith(r.id + "::")) delete st()[k][key]; });
-  st().rounds = st().rounds.filter(x => x.id !== r.id);
-  U().round[sec] = roundsOf(sec)[0].id; U().filter = "all";
-  resetPanels(); save(); renderSide(); renderMcq();
+function resetRound() {
+  const sec = curSec(), rid = roundIdOf(sec, false);
+  const r = roundsOf(sec).find(x => x.id === rid);
+  if (!r) return;
+  const items = roundBank(sec, rid).sort((x, y) => x.n - y.n);
+  const label = secLabel(sec) + " · " + r.name;
+  const m = openModal("회독 초기화", `
+    <p><b>${esc(label)}</b></p>
+    <div class="sub">현재 회독에서 정오답·풀이시간·재도전 기록만 지워요. 다른 회독과 즐겨찾기는 유지돼요.</div>
+    <div class="bar" style="margin:16px 0">
+      <button type="button" class="btn" id="resetAll">전체 초기화</button>
+      <button type="button" class="btn" id="resetSome" aria-expanded="false" aria-controls="resetForm"
+        ${items.length ? "" : 'disabled title="풀이 가능한 문제가 없어요"'}>일부 초기화</button>
+    </div>
+    <form id="resetForm" hidden novalidate>
+      <div class="bar">
+        <label class="fld">시작 번호 <input id="resetFrom" class="inp" type="number" min="1" inputmode="numeric" style="width:90px" value="${items[0]?.n ?? ""}"></label>
+        <label class="fld">끝 번호 <input id="resetTo" class="inp" type="number" min="1" inputmode="numeric" style="width:90px" placeholder="${items.at(-1)?.n ?? ""}"></label>
+      </div>
+      <p class="sub" id="resetInfo" role="status"></p>
+      <button class="btnp" id="resetApply" type="submit" disabled>선택 범위 초기화</button>
+    </form>`, { width: 490 });
+  const form = $("resetForm"), a = $("resetFrom"), b = $("resetTo");
+  const range = () => ({ from: a.valueAsNumber, to: b.valueAsNumber });
+  const preview = () => {
+    const t = resetTargets(items, rid, range());
+    $("resetInfo").textContent = !b.value ? "끝 번호도 포함해요." : t.error ||
+      (a.value + "~" + b.value + "번 · 초기화할 풀이 기록 " + t.keys.length + "개");
+    $("resetApply").disabled = !t.keys?.length;
+  };
+  async function apply(part) {
+    const t = resetTargets(items, rid, part);
+    if (t.error || !t.keys.length) return toast(t.error || "초기화할 기록이 없어요");
+    const scope = part ? part.from + "~" + part.to + "번" : "전체";
+    const store = st();
+    if (!(await askConfirm(label + " · " + scope + " 풀이 기록 " + t.keys.length + "개를 지울까요?\\n초기화 후에는 되돌릴 수 없어요.", "초기화"))) return;
+    if (store !== st() || sec !== curSec() || rid !== roundIdOf(sec, false)) {
+      m.close(); toast("회독이 바뀌었어요. 다시 확인해 주세요."); return;
+    }
+    for (const key of t.keys) {
+      delete store.attempts[key];
+      delete store.retry[key];
+    }
+    U().filter = "all";
+    if (t.first) U().q[sec] = t.first.qid;
+    m.close(); resetPanels(); save(); renderSide(); renderMcq();
+    toast(scope + " 풀이 기록을 초기화했어요");
+  }
+  $("resetAll").onclick = () => apply(null);
+  $("resetSome").onclick = () => {
+    form.hidden = false;
+    $("resetSome").setAttribute("aria-expanded", "true");
+    preview(); b.focus(); b.select();
+  };
+  form.oninput = preview;
+  form.onsubmit = e => { e.preventDefault(); return apply(range()); };
 }
 async function hideSection() {
   const sec = curSec(); if (!sec) return;
