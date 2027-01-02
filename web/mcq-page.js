@@ -47,6 +47,72 @@ function roundIdOf(sec, create) {
   return rid;
 }
 const curRound = () => roundIdOf(curSec(), true);
+// 부분회독은 별도 회독 ID로 저장한다. 이전 회독에는 range가 없다.
+function inRange(q, r) {
+  return !r?.range || (q.n >= r.range.from && q.n <= r.range.to);
+}
+function roundBank(sec = curSec(), id = roundIdOf(sec, false)) {
+  const r = roundsOf(sec).find(x => x.id === id);
+  return bank(sec).filter(q => inRange(q, r));
+}
+function selectRound(id) {
+  const sec = curSec();
+  U().round[sec] = id;
+  U().filter = "all";
+  const list = getList();
+  const q = list.find(x => !attemptOf(x.qid)) || list[0];
+  if (q) U().q[sec] = q.qid;
+  resetPanels(); save(); renderSide(); renderMcq();
+}
+function startPart(from, to) {
+  const section = curSec(), range = { from, to };
+  if (![from, to].every(n => Number.isSafeInteger(n) && n > 0) || from > to)
+    return "시작과 끝 번호를 1 이상의 정수로 순서대로 입력하세요.";
+  const items = bank(section).filter(q => inRange(q, { range }));
+  if (!items.some(q => q.n === from) || !items.some(q => q.n === to))
+    return "시작과 끝에는 풀이 가능한 문제 번호를 입력하세요.";
+  const serial = roundsOf(section).filter(r => r.range?.from === from && r.range.to === to).length + 1;
+  const name = "부분 " + from + "~" + to + "번 · " + serial + "회";
+  const id = C.newId("r");
+  st().rounds.push({ id, section, range, name, createdAt: Date.now() });
+  selectRound(id);
+  toast(name + " · " + items.length + "문항을 시작해요");
+}
+function openPart() {
+  const sec = curSec(), items = bank(sec);
+  if (!items.length) return;
+  const min = Math.min(...items.map(q => q.n)), max = Math.max(...items.map(q => q.n));
+  const current = roundsOf(sec).find(r => r.id === curRound())?.range;
+  const m = openModal("부분회독 · " + secLabel(sec), `
+    <form id="partForm" novalidate>
+      <p class="sub">기존 회독을 보존하고 선택한 번호만 미풀이로 시작해요. 회독 목록에서 언제든 돌아갈 수 있어요.</p>
+      <div class="bar">
+        <label class="fld">시작 번호 <input id="partFrom" class="inp" type="number" min="1" inputmode="numeric" style="width:90px" value="${current?.from ?? min}"></label>
+        <label class="fld">끝 번호 <input id="partTo" class="inp" type="number" min="1" inputmode="numeric" style="width:90px" placeholder="${max}" value="${current?.to ?? ""}"></label>
+      </div>
+      <p class="sub" id="partInfo" role="status"></p>
+      <button class="btnp" type="submit">부분회독 시작</button>
+    </form>`, { width: 500 });
+  const f = $("partForm"), a = $("partFrom"), b = $("partTo"), info = $("partInfo");
+  f.oninput = () => {
+    const n = items.filter(q => q.n >= a.valueAsNumber && q.n <= b.valueAsNumber).length;
+    info.textContent = "등록 범위 " + min + "~" + max + "번 · " + (b.value ? "선택 " + n + "문항" : "끝 번호까지 포함해요");
+  };
+  f.onsubmit = e => {
+    e.preventDefault();
+    if (curSec() !== sec) return m.close();
+    const error = startPart(a.valueAsNumber, b.valueAsNumber);
+    if (error) info.textContent = error;
+    else m.close();
+  };
+  f.oninput(); b.focus(); b.select();
+}
+function nextStudyRound() {
+  const part = roundsOf().find(r => r.id === curRound())?.range;
+  if (!part) return addRound();
+  const error = startPart(part.from, part.to);
+  if (error) toast(error);
+}
 const aKey = qid => curRound() + "::" + qid;
 const attemptOf = qid => { const r = curRound(); return r ? st().attempts[r + "::" + qid] : undefined; };
 const retryOf = qid => { const r = curRound(); return r ? st().retry[r + "::" + qid] : undefined; };
@@ -98,10 +164,10 @@ function renderSide() {
     if (!s.ready) sub = `<span class="sub">문제 없음${s.review ? ` · 검토 필요 ${s.review}` : ""}</span>`;
     else {
       const rid = roundIdOf(s.id, false);
-      const r = rid ? C.roundStats(st(), bank(s.id), rid) : { solved: 0, acc: 0 };
+      const r = rid ? C.roundStats(st(), roundBank(s.id, rid), rid) : { solved: 0, acc: 0 };
       const rn = rid ? ((st().rounds.find(x => x.id === rid) || {}).name || "") : "1회독";
-      sub = `<span class="sub">${s.total}문항 · ${esc(rn)} ${r.solved}/${s.total}${r.solved ? ` · ${r.acc}%` : ""}${s.review ? ` · 검토 필요 ${s.review} 제외` : ""}</span>`;
-      bar = `<span class="track"><span class="fill" style="width:${Math.round(r.solved / s.total * 100)}%"></span></span>`;
+      sub = `<span class="sub">${s.total}문항 · ${esc(rn)} ${r.solved}/${r.total}${r.solved ? ` · ${r.acc}%` : ""}${s.review ? ` · 검토 필요 ${s.review} 제외` : ""}</span>`;
+      bar = `<span class="track"><span class="fill" style="width:${Math.round(r.solved / Math.max(1, r.total) * 100)}%"></span></span>`;
     }
     return `<div class="client ${s.id === cur ? "on" : ""}"><button type="button" class="pick" data-sec="${esc(s.id)}"><span class="nm">${esc(s.label)}</span>${sub}${bar}</button></div>`;
   }).join("");
@@ -168,20 +234,20 @@ function renderSummary() {
   const b = bank(sec);
   if (!b.length) { pane.innerHTML = secPicker() + emptyBox("이 섹션에 아직 문제가 없어요.", firstHint(), true); return; }
   const rows = summaryRows(sec), rs = roundsOf(sec), rid = roundIdOf(sec, false), total = b.length;
-  const cur = rid ? C.roundStats(st(), b, rid) : { solved: 0, timeMs: 0, acc: 0 };
+  const cur = rid ? C.roundStats(st(), roundBank(sec, rid), rid) : { solved: 0, timeMs: 0, acc: 0 };
   const curName = rid ? ((rs.find(r => r.id === rid) || {}).name || "") : "1회독";
   const ever = rows.filter(r => r.rounds).length;
   const timed = rows.filter(r => r.avg != null), avgAll = timed.length ? timed.reduce((t, r) => t + r.avg, 0) / timed.length : 0;
   const allAtt = rows.reduce((t, r) => t + r.rounds, 0), allOk = rows.reduce((t, r) => t + r.ok, 0);
-  const full = rs.map(r => ({ r, s: C.roundStats(st(), b, r.id) })).filter(x => x.s.solved === total);
+  const full = rs.filter(r => !r.range).map(r => ({ r, s: C.roundStats(st(), b, r.id) })).filter(x => x.s.solved === total);
   const lastFull = full[full.length - 1];
-  const pct = Math.round(cur.solved / total * 100);
+  const pct = Math.round(cur.solved / Math.max(1, cur.total ?? total) * 100);
   const val = (r, k) => k === "latest" ? (r.latest ? (r.latest.a.correct ? 2 : 1) : 0) : k === "interp" ? (r.interp ? 1 : 0) : r[k] == null ? -1 : r[k];
   const sorted = rows.slice().sort((x, y) => (val(x, sumSort.k) - val(y, sumSort.k)) * sumSort.dir || x.n - y.n);
   pane.innerHTML = `${secPicker()}
     <div class="bar"><span class="sec">${esc(secLabel(sec))} 총괄표</span><span class="sub">${total}문항 · 회독 ${rs.length}개</span></div>
     <div class="sum-top">
-      <div class="sum-box"><span class="sub">진도율 · ${esc(curName)}</span><b>${pct}%</b><span class="sub">${cur.solved} / ${total}문항</span><span class="track"><span class="fill" style="width:${pct}%"></span></span></div>
+      <div class="sum-box"><span class="sub">진도율 · ${esc(curName)}</span><b>${pct}%</b><span class="sub">${cur.solved} / ${cur.total ?? total}문항</span><span class="track"><span class="fill" style="width:${pct}%"></span></span></div>
       <div class="sum-box"><span class="sub">한 번이라도 푼 문제</span><b>${Math.round(ever / total * 100)}%</b><span class="sub">${ever} / ${total}문항</span></div>
       <div class="sum-box"><span class="sub">1회독 걸리는 시간 (예상)</span><b>${avgAll ? C.fmtTime(avgAll * total) : "–"}</b><span class="sub">${avgAll ? `평균 ${C.fmtTime(avgAll)} × ${total}문항` : "푼 문제가 생기면 계산해요"}</span></div>
       <div class="sum-box"><span class="sub">${lastFull ? `다 푼 회독 실제 시간 · ${esc(lastFull.r.name)}` : "지금 회독 누적 풀이시간"}</span><b>${lastFull ? C.fmtTime(lastFull.s.timeMs) : (cur.timeMs ? C.fmtTime(cur.timeMs) : "–")}</b><span class="sub">${lastFull ? `다 푼 회독 ${full.length}개` : "아직 다 푼 회독 없음"}</span></div>
@@ -210,15 +276,17 @@ function renderMcq() {
     <div class="bar">
       <label class="fld">회독 <select class="inp" id="roundSel" ${ready ? "" : "disabled"}></select></label>
       <button type="button" class="btn" id="btnAddRound" ${ready ? "" : "disabled"}>＋ 새 회독</button>
+      <button type="button" class="btn" id="btnPartRound" ${ready ? "" : "disabled"}>부분회독</button>
       <button type="button" class="btn" id="btnResetRound" ${rid ? "" : "disabled"}>회독 초기화</button>
-      <button type="button" class="btn" id="btnDelRound" ${rs.length > 1 ? "" : `disabled title="회독이 1개뿐이라 삭제할 수 없어요"`}>회독 삭제</button>
+      <button type="button" class="btn" id="btnDelRound" ${rs.length > 1 && (rs.find(r => r.id === rid)?.range || rs.filter(r => !r.range).length > 1) ? "" : `disabled title="전체 회독은 하나 이상 남겨 주세요"`}>회독 삭제</button>
       <button type="button" class="lnk u grow" id="btnHideSec" title="목록에서만 숨겨요 — 문제·학습기록은 그대로이고 「숨긴 섹션 다시 보기」로 되돌려요">섹션 숨기기</button>
     </div>
     <div class="summary" id="statsBar"></div>
     <div class="seg" id="filterChips">${C.FILTERS.map(f => `<button type="button" data-f="${f}" class="${U().filter === f ? "on" : ""}">${FILTER_LABEL[f]}</button>`).join("")}</div>
     <div id="qView"></div>`;
   fillRoundSel();
-  $("roundSel").onchange = e => { U().round[sec] = e.target.value; U().filter = "all"; resetPanels(); save(); renderSide(); renderMcq(); };
+  $("roundSel").onchange = e => selectRound(e.target.value);
+  $("btnPartRound").onclick = openPart;
   $("btnAddRound").onclick = addRound;
   $("btnResetRound").onclick = resetRound;
   $("btnDelRound").onclick = delRound;
@@ -229,12 +297,12 @@ function renderMcq() {
 function fillRoundSel() {
   const el = $("roundSel"); if (!el) return;
   const rid = curRound();
-  el.innerHTML = roundsOf().map(r => { const x = C.roundStats(st(), bank(), r.id); return `<option value="${esc(r.id)}" ${r.id === rid ? "selected" : ""}>${esc(r.name)} · ${x.solved}/${x.total} (${x.acc}%)</option>`; }).join("");
+  el.innerHTML = roundsOf().map(r => { const x = C.roundStats(st(), roundBank(curSec(), r.id), r.id); return `<option value="${esc(r.id)}" ${r.id === rid ? "selected" : ""}>${esc(r.name)} · ${x.solved}/${x.total} (${x.acc}%)</option>`; }).join("");
 }
 function renderStatsBar() {
   const el = $("statsBar"); if (!el) return;
   const rid = roundIdOf(curSec(), false);
-  const s = rid ? C.roundStats(st(), bank(), rid) : { solved: 0, correct: 0, wrong: 0, acc: 0, timeMs: 0, total: bank().length };
+  const s = rid ? C.roundStats(st(), roundBank(curSec(), rid), rid) : { solved: 0, correct: 0, wrong: 0, acc: 0, timeMs: 0, total: bank().length };
   el.innerHTML = `<div><span class="sub">풀이</span><b>${s.solved}<small>/${s.total}</small></b></div>
     <div><span class="sub">정답</span><b class="g">${s.correct}</b></div>
     <div><span class="sub">오답</span><b class="r">${s.wrong}</b></div>
@@ -245,7 +313,7 @@ function markChips() { const el = $("filterChips"); if (el) el.querySelectorAll(
 
 function getList() {
   const f = U().filter;
-  return bank().filter(q => {
+  return roundBank().filter(q => {
     if (f === "wrong") {
       const a = attemptOf(q.qid); if (!a || a.correct !== false) return false;   // 성적표 오답만
       const r = retryOf(q.qid); if (r && r.correct) return false;                 // 다시 풀어 맞히면 빠짐
@@ -255,11 +323,11 @@ function getList() {
   }).sort((a, b) => a.n - b.n || a.qid.localeCompare(b.qid, undefined, { numeric: true }));
 }
 function remainingWrong() {
-  return bank().filter(q => { const a = attemptOf(q.qid); if (!a || a.correct !== false) return false; const r = retryOf(q.qid); return !(r && r.correct); }).length;
+  return roundBank().filter(q => { const a = attemptOf(q.qid); if (!a || a.correct !== false) return false; const r = retryOf(q.qid); return !(r && r.correct); }).length;
 }
 function histHtml(qid) {
   const rid = curRound();
-  return roundsOf().map(r => {
+  return roundsOf().filter(r => inRange(qById(qid), r)).map(r => {
     const a = st().attempts[r.id + "::" + qid];
     const res = a ? (a.correct ? "ok" : "bad") : "none";
     return `<span class="rb ${res} ${r.id === rid ? "cur" : ""}" title="${esc(r.name)}">${esc(r.name)}<i>${res === "ok" ? "✓" : res === "bad" ? "✗" : "–"}</i></span>`;
@@ -276,11 +344,11 @@ function renderQuestion() {
     if (U().filter === "wrong") {
       view.innerHTML = `<div class="empty card">🎉 이 회독에서 다시 풀 오답이 없어요.<div class="sub" style="margin-top:6px">다 맞혔거나 아직 오답이 없어요.</div>
         <div class="bar" style="justify-content:center;margin-top:14px"><button type="button" class="btnp" id="eNext">＋ 다음 회독 시작</button><button type="button" class="btn" id="eAll">전체 문제로</button></div></div>`;
-      $("eNext").onclick = addRound; $("eAll").onclick = () => setFilter("all");
+      $("eNext").onclick = nextStudyRound; $("eAll").onclick = () => setFilter("all");
     } else view.innerHTML = emptyBox("이 조건에 해당하는 문제가 없어요.", "필터를 바꿔 보세요.");
     qStart = 0; return;
   }
-  let q = qById(U().q[sec]);
+  let q = roundBank().find(x => x.qid === U().q[sec]);
   if (!q) { q = list[0]; U().q[sec] = q.qid; }
   const inList = list.some(x => x.qid === q.qid);
   const attempt = attemptOf(q.qid), graded = !!attempt;
@@ -338,7 +406,7 @@ function renderQuestion() {
       </div>
     </div>`;
   const bw = $("bWrong"); if (bw) bw.onclick = () => setFilter("wrong");
-  const bn = $("bNext"); if (bn) bn.onclick = addRound;
+  const bn = $("bNext"); if (bn) bn.onclick = nextStudyRound;
   $("choices").onclick = e => { const b = e.target.closest("[data-choice]"); if (b) answer(b.dataset.choice); };
   $("btnKnown").onclick = e => { const b = e.currentTarget; if (st().known[q.qid]) delete st().known[q.qid]; else st().known[q.qid] = true; save(); b.classList.toggle("on", !!st().known[q.qid]); b.textContent = st().known[q.qid] ? "✅" : "✓"; };
   $("btnFav").onclick = e => { const b = e.currentTarget; if (st().fav[q.qid]) delete st().fav[q.qid]; else st().fav[q.qid] = true; save(); b.classList.toggle("on", !!st().fav[q.qid]); b.textContent = st().fav[q.qid] ? "★" : "☆"; };
@@ -368,7 +436,7 @@ function showResult(q, attempt) {
 function answer(letter) {
   const sec = curSec(); const box = $("choices");
   if (!sec || !box) return;
-  const q = qById(U().q[sec]); if (!q) return;
+  const q = roundBank().find(x => x.qid === U().q[sec]); if (!q) return;
   const graded = attemptOf(q.qid);
   const retryMode = U().filter === "wrong" && graded && graded.correct === false;
   if (retryMode) { if (box.querySelector(".choice.locked")) return; answerRetry(letter, q); return; }
@@ -542,6 +610,7 @@ async function delRound() {
   const sec = curSec(), rs = roundsOf(sec);
   if (rs.length <= 1) { toast("회독은 최소 1개 있어야 해요"); return; }
   const r = rs.find(x => x.id === roundIdOf(sec, false)); if (!r) return;
+  if (!r.range && rs.every(x => x === r || x.range)) { toast("전체 회독은 하나 이상 남겨 주세요"); return; }
   if (!(await askConfirm(`「${r.name}」을(를) 삭제할까요?\n이 회독의 정오답·시간 기록이 사라져요.`, "삭제"))) return;
   for (const k of ["attempts", "retry"]) Object.keys(st()[k]).forEach(key => { if (key.startsWith(r.id + "::")) delete st()[k][key]; });
   st().rounds = st().rounds.filter(x => x.id !== r.id);
@@ -573,10 +642,10 @@ function openStats() {
     const cur = s.id === sec ? ` class="cur"` : "";
     if (!s.ready) return `<tr${cur}><td>${esc(s.label)}</td><td colspan="4" class="sub">문제 없음</td></tr>`;
     const b = bank(s.id), rounds = roundsOf(s.id); let best = 0; const ever = new Set();
-    for (const r of rounds) { const x = C.roundStats(st(), b, r.id); if (x.acc > best) best = x.acc; for (const q of b) if (st().attempts[r.id + "::" + q.qid]) ever.add(q.qid); }
+    for (const r of rounds) { const x = C.roundStats(st(), roundBank(s.id, r.id), r.id); if (x.acc > best) best = x.acc; for (const q of b) if (st().attempts[r.id + "::" + q.qid]) ever.add(q.qid); }
     return `<tr${cur}><td>${esc(s.label)}</td><td class="r">${b.length}</td><td class="r">${rounds.length}</td><td class="r">${ever.size}/${b.length}</td><td class="r">${best}%</td></tr>`;
   }).join("");
-  const rRows = sec ? roundsOf(sec).map(r => { const x = C.roundStats(st(), bank(sec), r.id); return `<tr><td>${esc(r.name)}</td><td class="r">${x.solved}/${x.total}</td><td class="r">${x.correct}</td><td class="r">${x.wrong}</td><td class="r">${x.acc}%</td><td class="r">${x.avg ? x.avg + "s" : "–"}</td></tr>`; }).join("") : "";
+  const rRows = sec ? roundsOf(sec).map(r => { const x = C.roundStats(st(), roundBank(sec, r.id), r.id); return `<tr><td>${esc(r.name)}</td><td class="r">${x.solved}/${x.total}</td><td class="r">${x.correct}</td><td class="r">${x.wrong}</td><td class="r">${x.acc}%</td><td class="r">${x.avg ? x.avg + "s" : "–"}</td></tr>`; }).join("") : "";
   openModal(`${sj} 학습 통계`, `
     <div class="sec">섹션별 요약</div>
     <div class="scroll"><table class="tb"><thead><tr><th>섹션</th><th class="r">문항수</th><th class="r">회독수</th><th class="r">한 번이라도 푼 문제</th><th class="r">최고 정답률</th></tr></thead><tbody>${secRows || `<tr><td colspan="5" class="sub">섹션이 없어요</td></tr>`}</tbody></table></div>
@@ -1148,6 +1217,11 @@ function startWordEdit(row, w) {
 // 영어단어장·개념 카드 → 그 단어·개념이 나온 문제 (해석 / 개념 칸 펼친 채로)
 function goToQuestion(sec, qid, panel) {
   U().sec[U().subj] = sec; U().q[sec] = qid; U().filter = "all"; U().tab = "mcq";
+  if (!roundBank(sec).some(q => q.qid === qid)) {
+    const full = roundsOf(sec).find(r => !r.range);
+    if (full) U().round[sec] = full.id;
+    else if (roundsOf(sec).length) { toast("전체 회독을 만든 뒤 이 문제를 열어 주세요"); return; }
+  }
   resetPanels(); if (panel !== null) uiOpen[panel || "interp"] = true; save();
   const t = $("inTabs"); if (t) t.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x.dataset.tab === "mcq"));
   renderSide(); renderPane();
